@@ -26,8 +26,8 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 # ESCRIBE AQUÍ TUS MENSAJES Y RESPUESTAS
 respuestas = {
-    "`check`": "`connect 8gdxovsw.filter.evo-filter.com`",
-    "`ory`": "`connect ovj48byi.filter.evo-shield.com`",
+    "check": "`connect 8gdxovsw.filter.evo-filter.com`",
+    "ory": "`connect ovj48byi.filter.evo-shield.com`",
 }
 
 @bot.event
