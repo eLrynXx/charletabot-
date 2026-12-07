@@ -43,8 +43,10 @@ async def on_message(message):
         except discord.Forbidden:
             print("Falta permiso de Gestionar Mensajes")
 
-        # 2. Envía la respuesta y espera 5 segundos para borrarla
-        bot_msg = await message.channel.send(respuestas[texto])
+        # 2. Menciona al usuario y envía la respuesta en la línea de abajo
+        bot_msg = await message.channel.send(f"{message.author.mention}\n{respuestas[texto]}")
+        
+        # 3. Espera 5 segundos y borra la respuesta del bot
         await asyncio.sleep(5)
         await bot_msg.delete()
 
