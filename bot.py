@@ -26,9 +26,8 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 # ESCRIBE AQUÍ TUS MENSAJES Y RESPUESTAS
 respuestas = {
-    "hola": "¡Hola! Este mensaje se borrará solo.",
-    "ip": "La IP es: https://miservidor.com",
-    "reglas": "Respeta a los demás en el chat."
+    "check": "`connect 8gdxovsw.filter.evo-filter.com`",
+    "ory": "connect ovj48byi.filter.evo-shield.com",
 }
 
 @bot.event
