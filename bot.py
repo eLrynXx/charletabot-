@@ -26,8 +26,8 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 # ESCRIBE AQUÍ TUS MENSAJES Y RESPUESTAS
 respuestas = {
-    "check": "`connect 8gdxovsw.filter.evo-filter.com`",
-    "ory": "`connect ovj48byi.filter.evo-shield.com`",
+    "check": "`connect https://evo-filter.com`",
+    "ory": "`connect https://evo-shield.com`",
 }
 
 @bot.event
@@ -37,14 +37,16 @@ async def on_message(message):
 
     texto = message.content.lower()
     if texto in respuestas:
-        bot_msg = await message.channel.send(respuestas[texto])
-        await asyncio.sleep(5)  # Segundos antes de borrarse
+        # 1. Borra tu mensaje AL INSTANTE
         try:
             await message.delete()
-            await bot_msg.delete()
         except discord.Forbidden:
             print("Falta permiso de Gestionar Mensajes")
 
+        # 2. Envía la respuesta y espera 5 segundos para borrarla
+        bot_msg = await message.channel.send(respuestas[texto])
+        await asyncio.sleep(5)
+        await bot_msg.delete()
+
 keep_alive()
 bot.run(os.environ['TOKEN'])
-
