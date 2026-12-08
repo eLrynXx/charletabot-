@@ -64,7 +64,7 @@ SERVIDORES_FIVEM = {
     "Check point": {
         "codigo": "8gdxovsw",
         "connect": "connect https://evo-filter.com",
-        "reinicios": ["05:00", "13:52", "15:00", "20:00"],
+        "reinicios": ["05:00", "14:02", "15:00", "20:00"],
         "logo": "https://discordapp.com&",
         "discord_canal": "https://discord.com",
         "color": 0x9B30FF
@@ -451,6 +451,85 @@ async def vigilar_reinicios():
                                 color=datos.get("color", 0xFF9900),
                                 timestamp=ahora_dt
                             )
+                            if datos.get("logo"):
+                                embed.set_thumbnail(url=datos["logo"])
+                            embed.set_footer(text="Hora española (Europe/Madrid) • CharletaBot")
+                            await canal_reinicios.send(embed=embed)
+
+                if h_str == hora_ahora_str:
+                    clave_zero = (fecha_str, h_str, 0, nombre_sv)
+                    if clave_zero not in avisos_enviados_hoy:
+                        avisos_enviados_hoy.add(clave_zero)
+                        embed_now = discord.Embed(
+                            title=f"🔄 ¡{nombre_sv} se está reiniciando ahora mismo! ({h_str})",
+                            description="El servidor está en proceso de reinicio. En unos minutos avisaremos cuando termine.",
+                            color=0xE74C3C,
+                            timestamp=ahora_dt
+                        )
+                        if datos.get("logo"):
+                            embed_now.set_thumbnail(url=datos["logo"])
+                        embed_now.set_footer(text="Reinicio en curso • CharletaBot")
+                        await canal_reinicios.send(embed=embed_now)
+
+                        lote_id = f"{fecha_str}_{h_str}"
+                        lotes_reinicio_pendientes.setdefault(lote_id, set()).add(nombre_sv)
+                        servidores_reiniciando[nombre_sv] = {
+                            "hora_objetivo": h_str,
+                            "fecha": fecha_str,
+                            "lote_id": lote_id,
+                            "inicio_ts": time.time()
+                        }
+            except Exception:
+                continue
+
+    for nombre_sv, reg in list(servidores_reiniciando.items()):
+        transcurrido = time.time() - reg["inicio_ts"]
+        if transcurrido < 180:
+            continue
+
+        datos = SERVIDORES_FIVEM.get(nombre_sv)
+        lote_id = reg["lote_id"]
+        del servidores_reiniciando[nombre_sv]
+
+        if datos:
+            aviso_dc = (
+                f"⚠️ *Confirmad en el [canal oficial de Discord de {nombre_sv}]({datos['discord_canal']}) que ya está abierto por si hubiera algún mantenimiento o incidencia técnica.*"
+                if datos.get("discord_canal")
+                else "⚠️ *Confirmad en su Discord oficial que ya está abierto por si hubiera algún mantenimiento.*"
+            )
+            embed_on = discord.Embed(
+                title=f"🟢 ¡Reinicio finalizado en {nombre_sv}!",
+                description=(
+                    f"El reinicio programado de las **{reg['hora_objetivo']}** ha concluido.\n\n"
+                    f"```{datos['connect']}```\n\n"
+                    f"{aviso_dc}"
+                ),
+                color=0x2ECC71,
+                timestamp=ahora_dt
+            )
+            if datos.get("logo"):
+                embed_on.set_thumbnail(url=datos["logo"])
+            embed_on.set_footer(text="¡Comprobad estado y para dentro! • CharletaBot")
+            await canal_reinicios.send(embed=embed_on, view=construir_botones_servidor(datos))
+
+        pendientes = lotes_reinicio_pendientes.get(lote_id, set())
+        pendientes.discard(nombre_sv)
+        if not pendientes and lote_id in lotes_reinicio_pendientes:
+            del lotes_reinicio_pendientes[lote_id]
+            hora_fin_str = ahora_dt.strftime("%H:%M")
+            embed_sep = discord.Embed(
+                description=(
+                    f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"✅ **REINICIOS COMPLETADOS — {fecha_str} a las {hora_fin_str}**\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+                ),
+                color=0x2B2D31
+            )
+            await canal_reinicios.send(embed=embed_sep)
+
+@vigilar_reinicios.before_loop
+async def before_vigilar():
+    await bot.wait_until_ready()
 # ==========================================
 # EVENTOS DEL BOT
 # ==========================================
