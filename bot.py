@@ -28,6 +28,9 @@ intents.guilds = True
 intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
+# ID del canal de rangos
+CANAL_RANGOS_ID = 1476985011650691172
+
 # --- DICCIONARIO EXACTO DE JUEGOS, ROLES Y CANALES ---
 JUEGOS = {
     "fivem": {"nombre": "FiveM", "emoji": "🚓", "rol_id": 1476985696345653329, "canal_id": 1576186355883573478},
@@ -94,10 +97,10 @@ class MenuServidores(discord.ui.Select):
 
         if self.values[0] == "ory":
             nombre = "Oryzon RP"
-            comando = "`connect https://evo-shield.com`"
+            comando = "`connect ovj48byi.filter.evo-shield.com`"
         else:
             nombre = "Check point"
-            comando = "`connect https://evo-filter.com`"
+            comando = "`connect 8gdxovsw.filter.evo-filter.com`"
 
         embed_ip = discord.Embed(
             title=f"🎮 {nombre}",
@@ -136,7 +139,7 @@ class MenuJuegos(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         if interaction.user != self.autor:
-            await interaction.response.send_message("Pon `jugar` tú si quieres avisar a la peña.", ephemeral=True)
+            await interaction.response.send_message("Pon `jugar` tú si quieres avisar a la gente.", ephemeral=True)
             return
 
         clave = self.values[0]
@@ -145,7 +148,7 @@ class MenuJuegos(discord.ui.Select):
         canal_destino = interaction.guild.get_channel(datos["canal_id"])
 
         frases = [
-            f"Illo {mencion_rol}, {self.autor.mention} está buscando peña para darle caña. Meteos a la cueva.",
+            f"Illo {mencion_rol}, {self.autor.mention} está buscando gente para darle caña. Meteos a la cueva.",
             f"Eeeh {mencion_rol}, dice {self.autor.mention} que si os hacéis unas partidas o qué.",
             f"Atentos {mencion_rol}, {self.autor.mention} ya está listo. Id entrando a llamada que empezamos.",
             f"Venga {mencion_rol}, {self.autor.mention} está esperando gente. No os hagáis los locos."
@@ -198,18 +201,36 @@ async def on_message(message):
 
     texto = message.content.lower().strip()
 
-    # COMANDO ADMIN: !panelroles
+    # COMANDO ADMIN: !panelroles (Panel con botones + Guía rápida)
     if texto == "!panelroles" and message.author.guild_permissions.administrator:
         try:
             await message.delete()
         except:
             pass
         embed_roles = discord.Embed(
-            title="🎮 ROLES DE JUEGOS",
-            description="Pulsa los botones de abajo para ponerte o quitarte los roles de los juegos a los que sueles darle.\n\n*Así te enterarás cuando alguien busque gente para jugar.*",
+            title="🎮 ROLES DE JUEGOS Y GUÍA DE CHARLETABOT",
+            description=(
+                "Pulsa los botones de abajo para **ponerte o quitarte** los roles de los juegos a los que sueles darle.\n"
+                "*(Si ya tenías el rol puesto de antes, no te preocupes que no se borra).*\n\n"
+                "**📌 ¿Cómo funciona nuestro bot?**\n"
+                "• **`jugar`** → Escríbelo en cualquier chat para elegir un juego y pegar el toque a la gente en su canal correspondiente.\n"
+                "• **`ip`** → Saca rápido el comando `connect` de FiveM listo para pegar en F8 (se borra solo a los 15s).\n"
+                "• **`➕ Crear Cueva`** → Entra a ese canal de voz y se te creará tu propia sala temporal (se borra sola cuando salís todos)."
+            ),
             color=discord.Color.purple()
         )
+        embed_roles.set_footer(text="CHARLETA⭐ • Selecciona tus juegos abajo")
         await message.channel.send(embed=embed_roles, view=VistaRolesPermanente())
+
+    # COMANDO ADMIN: !avisoroles (Recordatorio para que la gente reaccione en #rangos)
+    elif texto == "!avisoroles" and message.author.guild_permissions.administrator:
+        try:
+            await message.delete()
+        except:
+            pass
+        await message.channel.send(
+            f"@everyone acordaos de darle a los botones en <#{CANAL_RANGOS_ID}> para estar atentos cuando alguien quiera jugar a algo."
+        )
 
     # COMANDO: ip
     elif texto == "ip":
