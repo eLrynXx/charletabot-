@@ -3,7 +3,7 @@ import re
 import json
 import time
 import asyncio
-import urllib.request
+import aiohttp
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from threading import Thread
@@ -19,7 +19,7 @@ app = Flask('')
 
 @app.route('/')
 def home():
-    return "CharletaBot v14 activo 24/7"
+    return "CharletaBot v15 activo 24/7"
 
 def run_flask():
     port = int(os.environ.get("PORT", 8080))
@@ -38,6 +38,7 @@ TZ_MADRID = ZoneInfo("Europe/Madrid")
 
 CANAL_RANGOS_ID = 1476985011650691172
 ROL_CODIGO_ID = 1472622190624116784
+CANAL_REINICIOS_ID = 0
 
 JUEGOS = {
     "FiveM": {"emoji": "🚓", "rol": 1476985696345653329, "canal": 1576186355883573478, "color": 0x00A8FF},
@@ -57,28 +58,28 @@ SERVIDORES_FIVEM = {
         "codigo": "ovj48byi",
         "connect": "connect https://evo-shield.com",
         "reinicios": ["08:00", "20:00"],
-        "logo": "https://discordapp.com&",
+        "logo": "https://cdn.discordapp.com/attachments/1473438583279976540/1579817101764460574/image0.jpg?ex=6b1936d4&is=6b17e554&hm=52ff3d5d84a5be643637ede60068a312faa2f19ca88bbee292d1fce9ebf78c28&",
         "color": 0xFFFFFF
     },
     "Check point": {
         "codigo": "8gdxovsw",
         "connect": "connect https://evo-filter.com",
-        "reinicios": ["05:00", "13:10", "15:00", "20:00"],
-        "logo": "https://discordapp.com&",
+        "reinicios": ["05:00", "13:15", "15:00", "20:00"],
+        "logo": "https://cdn.discordapp.com/attachments/1473438583279976540/1579816858167681114/image0.jpg?ex=6b19369a&is=6b17e51a&hm=9df6979350cbbf2a4d930921e1f675f58396de4db3fbf654f2493d655eae0082&",
         "color": 0x9B30FF
     },
     "Origen LS": {
         "codigo": "krkbr6",
         "connect": "connect krkbr6",
         "reinicios": ["08:00"],
-        "logo": "https://discordapp.com&",
+        "logo": "https://cdn.discordapp.com/attachments/1473438583279976540/1579817597661356082/origen-icon-1024.png?ex=6b19374a&is=6b17e5ca&hm=e651d972afa1c36e192f31713b4a203e30f5f696731d5d53bf6ded9cf19a2525&",
         "color": 0xE91E63
     }
 }
 # --- FIN DATOS SERVIDORES ---
 
 # ==========================================
-# UTILIDADES Y CONSULTAS API FIVEM
+# UTILIDADES Y CONSULTAS API FIVEM (ASÍNCRONO)
 # ==========================================
 SMALL_CAPS_MAP = str.maketrans(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ ",
@@ -88,64 +89,51 @@ SMALL_CAPS_MAP = str.maketrans(
 def a_letra_guapa(texto: str) -> str:
     return texto.translate(SMALL_CAPS_MAP)
 
-def consultar_servidor_fivem(codigo: str, connect_str: str = ""):
+async def consultar_servidor_fivem(codigo: str, connect_str: str = ""):
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
-        "Origin": "https://fivem.net",
-        "Referer": "https://fivem.net"
+        "Accept-Language": "es-ES,es;q=0.9",
+        "Origin": "https://servers.fivem.net",
+        "Referer": "https://servers.fivem.net/"
     }
 
-    # 1. Intento oficial API FiveM
+    timeout = aiohttp.ClientTimeout(total=4)
     try:
-        url = f"https://fivem.net{codigo}"
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-            data = raw.get("Data", {})
-            clients = data.get("clients", 0)
-            sv_maxclients = data.get("sv_maxclients", 0)
-            vars_dict = data.get("vars", {})
-            cola_num = None
-            for k, v in vars_dict.items():
-                if "queue" in k.lower() or "cola" in k.lower():
-                    nums = re.findall(r"\d+", str(v))
-                    if nums:
-                        cola_num = int(nums[0])
-                        break
-            return {
-                "online": True,
-                "jugadores": clients,
-                "max": sv_maxclients,
-                "cola_num": cola_num,
-                "endpoints": data.get("connectEndPoints", [])
-            }
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            url = f"https://servers-frontend.fivem.net/api/servers/single/{codigo}"
+            async with session.get(url, headers=headers, ssl=False) as resp:
+                if resp.status == 200:
+                    raw = await resp.json()
+                    data = raw.get("Data", {})
+                    clients = int(data.get("clients", 0))
+                    sv_maxclients = int(data.get("sv_maxclients", 0))
+                    vars_dict = data.get("vars", {})
+                    cola_num = None
+                    for k, v in vars_dict.items():
+                        if "queue" in k.lower() or "cola" in k.lower():
+                            nums = re.findall(r"\d+", str(v))
+                            if nums:
+                                cola_num = int(nums[0])
+                                break
+                    return {
+                        "online": True,
+                        "jugadores": clients,
+                        "max": sv_maxclients,
+                        "cola_num": cola_num,
+                        "endpoints": data.get("connectEndPoints", []),
+                        "bloqueado_cf": False
+                    }
+                elif resp.status == 403:
+                    return {"online": False, "jugadores": 0, "max": 0, "cola_num": None, "endpoints": [], "bloqueado_cf": True}
     except Exception:
         pass
 
-    # 2. Respaldo directo por host (/dynamic.json) si Cloudflare bloquea la IP en la nube
-    host = connect_str.replace("connect", "").replace("https://", "").replace("http://", "").strip()
-    if "." in host:
-        for proto in ["https", "http"]:
-            try:
-                dyn_url = f"{proto}://{host}/dynamic.json"
-                req = urllib.request.Request(dyn_url, headers={"User-Agent": "CitizenFX/1"})
-                with urllib.request.urlopen(req, timeout=6) as resp:
-                    dyn = json.loads(resp.read().decode("utf-8"))
-                    return {
-                        "online": True,
-                        "jugadores": int(dyn.get("clients", 0)),
-                        "max": int(dyn.get("sv_maxclients", 0)),
-                        "cola_num": None,
-                        "endpoints": [host]
-                    }
-            except Exception:
-                continue
-
-    return {"online": False, "jugadores": 0, "max": 0, "cola_num": None, "endpoints": []}
+    return {"online": False, "jugadores": 0, "max": 0, "cola_num": None, "endpoints": [], "bloqueado_cf": False}
 
 def calcular_tiempo_cola_aprox(info: dict) -> str:
+    if info.get("bloqueado_cf"):
+        return "⚠️ FiveM bloquea consultas desde Render (usa el botón verde para entrar)"
     if not info["online"]:
         return "Servidor apagado o reiniciando"
     jugadores = info["jugadores"]
@@ -174,15 +162,13 @@ intents.voice_states = True
 
 bot = commands.Bot(command_prefix="!", intents=intents, help_command=None)
 
-# Control de tiempos de espera para 'jugar'
-cooldown_usuario = {}          # user_id -> timestamp
-historial_avisos_juego = {}    # juego -> [timestamps]
-bloqueo_juego_hasta = {}       # juego -> timestamp
+cooldown_usuario = {}
+historial_avisos_juego = {}
+bloqueo_juego_hasta = {}
 
-# Control de reinicios y vigilancia post-reinicio
-avisos_enviados_hoy = set()    # (fecha_str, hora_reinicio, min_faltantes, servidor)
-servidores_reiniciando = {}    # servidor -> {"hora_objetivo": "20:00", "fecha": "08/12/2026", "inicio_ts": float}
-lotes_reinicio_pendientes = {} # "08/12/2026_20:00" -> set(servidores_pendientes)
+avisos_enviados_hoy = set()
+servidores_reiniciando = {}
+lotes_reinicio_pendientes = {}
 
 # ==========================================
 # VISTAS Y BOTONES PERSISTENTES (ROLES)
@@ -233,8 +219,13 @@ class SelectServidorIP(discord.ui.Select):
             return await interaction.response.send_message("Servidor no encontrado.", ephemeral=True)
 
         await interaction.response.defer()
-        info = await asyncio.to_thread(consultar_servidor_fivem, datos["codigo"], datos["connect"])
-        estado_txt = f"🟢 ONLINE ({info['jugadores']}/{info['max']})" if info["online"] else "🔴 OFFLINE"
+        info = await consultar_servidor_fivem(datos["codigo"], datos["connect"])
+        if info["online"]:
+            estado_txt = f"🟢 ONLINE ({info['jugadores']}/{info['max']})"
+        elif info.get("bloqueado_cf"):
+            estado_txt = "🟡 API bloqueada por FiveM"
+        else:
+            estado_txt = "🔴 OFFLINE"
         cola_txt = calcular_tiempo_cola_aprox(info)
 
         embed = discord.Embed(
@@ -254,7 +245,7 @@ class SelectServidorIP(discord.ui.Select):
         view.add_item(discord.ui.Button(
             label="🎮 Conectar directo a FiveM",
             style=discord.ButtonStyle.success,
-            url=f"https://cfx.re{datos['codigo']}"
+            url=f"https://cfx.re/join/{datos['codigo']}"
         ))
 
         msg = await interaction.followup.send(embed=embed, view=view, wait=True)
@@ -287,7 +278,7 @@ class SelectEstadoServidor(discord.ui.Select):
         nombre = self.values[0]
         datos = SERVIDORES_FIVEM.get(nombre)
         await interaction.response.defer()
-        info = await asyncio.to_thread(consultar_servidor_fivem, datos["codigo"], datos["connect"])
+        info = await consultar_servidor_fivem(datos["codigo"], datos["connect"])
 
         if info["online"]:
             estado_str = "🟢 ONLINE"
@@ -298,6 +289,10 @@ class SelectEstadoServidor(discord.ui.Select):
                 cola_str = f"SÍ ({info['cola_num']})" if info["cola_num"] > 0 else "NO (0 en cola)"
             else:
                 cola_str = "SÍ (NaN)"
+        elif info.get("bloqueado_cf"):
+            estado_str = "🟡 API FiveM bloqueada (403)"
+            jugadores_str = "No disponible desde cloud"
+            cola_str = "Usa el botón verde para entrar"
         else:
             estado_str = "🔴 OFFLINE"
             jugadores_str = "0 / 0"
@@ -314,7 +309,14 @@ class SelectEstadoServidor(discord.ui.Select):
             embed.set_thumbnail(url=datos["logo"])
         embed.set_footer(text="Se borra automáticamente en 20 segundos")
 
-        msg = await interaction.followup.send(embed=embed, wait=True)
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(
+            label="🎮 Conectar directo a FiveM",
+            style=discord.ButtonStyle.success,
+            url=f"https://cfx.re/join/{datos['codigo']}"
+        ))
+
+        msg = await interaction.followup.send(embed=embed, view=view, wait=True)
         await asyncio.sleep(20)
         try:
             await msg.delete()
@@ -496,21 +498,26 @@ class VistaControlCueva(discord.ui.View):
 # ==========================================
 # TAREA AUTOMÁTICA DE REINICIOS (30m -> 1m + ON + SEPARADOR)
 # ==========================================
-@tasks.loop(seconds=30)
+def buscar_canal_reinicios():
+    if CANAL_REINICIOS_ID:
+        ch = bot.get_channel(CANAL_REINICIOS_ID)
+        if ch:
+            return ch
+    for guild in bot.guilds:
+        for ch in guild.text_channels:
+            nombre_up = ch.name.upper()
+            if "REINICIOS" in nombre_up or "ʀᴇɪɴɪᴄɪᴏ" in ch.name:
+                return ch
+    return None
+
+@tasks.loop(seconds=15)
 async def vigilar_reinicios():
     ahora_dt = datetime.now(TZ_MADRID)
     fecha_str = ahora_dt.strftime("%d/%m/%Y")
+    hora_actual_hm = ahora_dt.strftime("%H:%M")
     avisos_minutos = [30, 15, 5, 4, 3, 2, 1]
 
-    canal_reinicios = None
-    for guild in bot.guilds:
-        for ch in guild.text_channels:
-            if "ʀᴇɪɴɪᴄɪᴏꜱ-ꜰɪᴠᴇᴍ" in ch.name or "reinicios-fivem" in ch.name.lower():
-                canal_reinicios = ch
-                break
-        if canal_reinicios:
-            break
-
+    canal_reinicios = buscar_canal_reinicios()
     if not canal_reinicios:
         return
 
@@ -519,28 +526,28 @@ async def vigilar_reinicios():
             try:
                 hh, mm = map(int, h_str.split(":"))
                 objetivo_dt = ahora_dt.replace(hour=hh, minute=mm, second=0, microsecond=0)
-                diff_segs = (objetivo_dt - ahora_dt).total_seconds()
-                mins_faltantes = int(round(diff_segs / 60))
 
-                if mins_faltantes in avisos_minutos and abs(diff_segs - mins_faltantes * 60) <= 28:
-                    clave = (fecha_str, h_str, mins_faltantes, nombre_sv)
-                    if clave not in avisos_enviados_hoy:
-                        avisos_enviados_hoy.add(clave)
-                        embed = discord.Embed(
-                            title=f"⏰ ¡Aviso de reinicio en {mins_faltantes} min! ({h_str})",
-                            description=(
-                                f"🔸 **{nombre_sv}** se va a reiniciar en **{mins_faltantes} minuto{'s' if mins_faltantes > 1 else ''}**.\n\n"
-                                f"*Id guardando coches, cerrando roles y preparándoos.*"
-                            ),
-                            color=datos.get("color", 0xFF9900),
-                            timestamp=ahora_dt
-                        )
-                        if datos.get("logo"):
-                            embed.set_thumbnail(url=datos["logo"])
-                        embed.set_footer(text="Hora española (Europe/Madrid) • CharletaBot")
-                        await canal_reinicios.send(embed=embed)
+                for m_prev in avisos_minutos:
+                    hora_aviso_hm = (objetivo_dt - timedelta(minutes=m_prev)).strftime("%H:%M")
+                    if hora_actual_hm == hora_aviso_hm:
+                        clave = (fecha_str, h_str, m_prev, nombre_sv)
+                        if clave not in avisos_enviados_hoy:
+                            avisos_enviados_hoy.add(clave)
+                            embed = discord.Embed(
+                                title=f"⏰ ¡Aviso de reinicio en {m_prev} min! ({h_str})",
+                                description=(
+                                    f"🔸 **{nombre_sv}** se va a reiniciar en **{m_prev} minuto{'s' if m_prev > 1 else ''}**.\n\n"
+                                    f"*Id guardando coches, cerrando roles y preparándoos.*"
+                                ),
+                                color=datos.get("color", 0xFF9900),
+                                timestamp=ahora_dt
+                            )
+                            if datos.get("logo"):
+                                embed.set_thumbnail(url=datos["logo"])
+                            embed.set_footer(text="Hora española (Europe/Madrid) • CharletaBot")
+                            await canal_reinicios.send(embed=embed)
 
-                if mins_faltantes == 0 and abs(diff_segs) <= 28:
+                if hora_actual_hm == h_str:
                     clave_zero = (fecha_str, h_str, 0, nombre_sv)
                     if clave_zero not in avisos_enviados_hoy:
                         avisos_enviados_hoy.add(clave_zero)
@@ -576,33 +583,34 @@ async def vigilar_reinicios():
             del servidores_reiniciando[nombre_sv]
             continue
 
-        info = await asyncio.to_thread(consultar_servidor_fivem, datos["codigo"], datos["connect"])
-        if info["online"] or transcurrido > 1500:
+        info = await consultar_servidor_fivem(datos["codigo"], datos["connect"])
+        # Si responde online o si FiveM bloquea API tras 4 minutos desde el reinicio
+        if info["online"] or (info.get("bloqueado_cf") and transcurrido >= 240) or transcurrido > 1200:
             lote_id = reg["lote_id"]
             del servidores_reiniciando[nombre_sv]
 
-            if info["online"]:
-                embed_on = discord.Embed(
-                    title=f"🟢 ¡{nombre_sv} YA ESTÁ ON!",
-                    description=(
-                        f"El reinicio de las **{reg['hora_objetivo']}** ha terminado.\n"
-                        f"**Jugadores dentro:** {info['jugadores']} / {info['max']}\n\n"
-                        f"```{datos['connect']}```"
-                    ),
-                    color=0x2ECC71,
-                    timestamp=ahora_dt
-                )
-                if datos.get("logo"):
-                    embed_on.set_thumbnail(url=datos["logo"])
-                embed_on.set_footer(text="¡Para dentro! • CharletaBot")
+            jugadores_txt = f"**Jugadores dentro:** {info['jugadores']} / {info['max']}\n\n" if info["online"] else ""
+            embed_on = discord.Embed(
+                title=f"🟢 ¡{nombre_sv} YA ESTÁ ON!",
+                description=(
+                    f"El reinicio de las **{reg['hora_objetivo']}** ha terminado.\n"
+                    f"{jugadores_txt}"
+                    f"```{datos['connect']}```"
+                ),
+                color=0x2ECC71,
+                timestamp=ahora_dt
+            )
+            if datos.get("logo"):
+                embed_on.set_thumbnail(url=datos["logo"])
+            embed_on.set_footer(text="¡Para dentro! • CharletaBot")
 
-                view_on = discord.ui.View()
-                view_on.add_item(discord.ui.Button(
-                    label="🎮 Entrar directo a FiveM",
-                    style=discord.ButtonStyle.success,
-                    url=f"https://cfx.re{datos['codigo']}"
-                ))
-                await canal_reinicios.send(embed=embed_on, view=view_on)
+            view_on = discord.ui.View()
+            view_on.add_item(discord.ui.Button(
+                label="🎮 Entrar directo a FiveM",
+                style=discord.ButtonStyle.success,
+                url=f"https://cfx.re/join/{datos['codigo']}"
+            ))
+            await canal_reinicios.send(embed=embed_on, view=view_on)
 
             pendientes = lotes_reinicio_pendientes.get(lote_id, set())
             pendientes.discard(nombre_sv)
@@ -622,7 +630,8 @@ async def vigilar_reinicios():
 @vigilar_reinicios.before_loop
 async def before_vigilar():
     await bot.wait_until_ready()
-    # ==========================================
+
+# ==========================================
 # EVENTOS DEL BOT
 # ==========================================
 @bot.event
@@ -634,7 +643,7 @@ async def on_ready():
         await bot.tree.sync()
     except Exception as e:
         print(f"Error sincronizando slash commands: {e}")
-    print(f"✅ CharletaBot v14 conectado como {bot.user}")
+    print(f"✅ CharletaBot v15 conectado como {bot.user}")
 
 @bot.event
 async def on_voice_state_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
@@ -760,6 +769,18 @@ async def cmd_reinicios(ctx: commands.Context):
     except Exception:
         pass
 
+@bot.command(name="canalreinicios")
+@commands.has_permissions(administrator=True)
+async def cmd_canalreinicios(ctx: commands.Context):
+    global CANAL_REINICIOS_ID
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    CANAL_REINICIOS_ID = ctx.channel.id
+    aviso = await ctx.send(f"✅ Canal {ctx.channel.mention} fijado para los avisos automáticos de reinicio.")
+    await borrar_tras_tiempo(aviso, 6)
+
 @bot.command(name="panelroles")
 @commands.has_permissions(administrator=True)
 async def cmd_panelroles(ctx: commands.Context):
@@ -828,6 +849,7 @@ async def cmd_guiavoz(ctx: commands.Context):
 @bot.command(name="montarguias")
 @commands.has_permissions(administrator=True)
 async def cmd_montarguias(ctx: commands.Context):
+    global CANAL_REINICIOS_ID
     try:
         await ctx.message.delete()
     except Exception:
@@ -877,15 +899,19 @@ async def cmd_montarguias(ctx: commands.Context):
         ))
     ]
 
-    existentes = {c.name for c in ctx.guild.text_channels}
+    existentes = {c.name: c for c in ctx.guild.text_channels}
     creados = []
     for nombre_canal, emb in canales_a_crear:
         if nombre_canal not in existentes:
             nuevo = await ctx.guild.create_text_channel(name=nombre_canal, category=categoria, overwrites=overwrites)
             await nuevo.send(embed=emb)
             creados.append(nuevo.mention)
+            if "ʀᴇɪɴɪᴄɪᴏ" in nombre_canal:
+                CANAL_REINICIOS_ID = nuevo.id
+        elif "ʀᴇɪɴɪᴄɪᴏ" in nombre_canal:
+            CANAL_REINICIOS_ID = existentes[nombre_canal].id
 
-    resumen = f"✅ Canales creados: {', '.join(creados)}" if creados else "ℹ️ Todos esos canales ya estaban creados."
+    resumen = f"✅ Canales creados: {', '.join(creados)}" if creados else "ℹ️ Todos esos canales ya estaban creados y enlazados."
     aviso = await ctx.send(resumen)
     await borrar_tras_tiempo(aviso, 6)
 
@@ -1018,7 +1044,7 @@ async def cmd_ayuda(ctx: commands.Context):
             value=(
                 "• **`!panelroles`** / **`!avisoroles`** — Gestión del panel de roles.\n"
                 "• **`!montarguias`** / **`!crearcanal`** — Crear canales con letra `ʀᴀɴɢᴏꜱ`.\n"
-                "• **`!guiafivem`** / **`!guiavoz`** — Publicar guías rápidas.\n"
+                "• **`!canalreinicios`** — Fijar el canal actual para los avisos de reinicio.\n"
                 "• **`/ip añadir`** / **`/ip quitar`** — Gestionar servidores FiveM.\n"
                 "• **`!reinicio añadir`** / **`!reinicio quitar`** — Configurar horas de reinicio.\n"
                 "• **`!resetcd`** / **`!vercd`** — Controlar tiempos de espera.\n"
@@ -1048,6 +1074,11 @@ async def cmd_codigo(ctx: commands.Context):
         codigo_actual,
         flags=re.DOTALL
     )
+    codigo_actualizado = re.sub(
+        r"CANAL_REINICIOS_ID = \d+",
+        f"CANAL_REINICIOS_ID = {CANAL_REINICIOS_ID}",
+        codigo_actualizado
+    )
 
     ruta_tmp = "/tmp/bot_charletabot_actualizado.txt"
     with open(ruta_tmp, "w", encoding="utf-8") as f:
@@ -1071,7 +1102,7 @@ async def ip_anadir(interaction: discord.Interaction, nombre: str, enlace_fivem:
     match = re.search(r"(?:detail/|join/)([a-zA-Z0-9]+)", enlace_fivem)
     codigo = match.group(1) if match else enlace_fivem.strip().split("/")[-1]
 
-    info = await asyncio.to_thread(consultar_servidor_fivem, codigo)
+    info = await consultar_servidor_fivem(codigo)
     endpoints = info.get("endpoints", [])
     connect_cmd = f"connect {endpoints[0]}" if endpoints else f"connect {codigo}"
 
