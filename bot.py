@@ -311,8 +311,7 @@ class SelectJugar(discord.ui.Select):
 
         embed = discord.Embed(
             title=f"{info['emoji']} ¡Se busca gente para {juego}!",
-            description=f"**{interaction.user.display_name}** está montando partida ahora mismo.
-¿Quién se apunta a echar unas?",
+            description=f"**{interaction.user.display_name}** está montando partida ahora mismo.\n¿Quién se apunta a echar unas?",
             color=info["color"],
             timestamp=datetime.now(TZ_MADRID)
         )
