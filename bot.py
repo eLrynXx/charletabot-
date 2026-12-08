@@ -170,7 +170,7 @@ canales_temporales = []
 
 @bot.event
 async def on_voice_state_update(member, before, after):
-    if after.channel and after.channel.name == "➕ Crear Cueva Temporal":
+    if after.channel and after.channel.name == "➕ Crear Cueva":
         categoria = after.channel.category
         nuevo_canal = await member.guild.create_voice_channel(
             name=f"🔊 Cueva de {member.display_name}",
