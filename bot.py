@@ -212,13 +212,10 @@ class SelectServidorIP(discord.ui.Select):
         embed = discord.Embed(
             title=f"🚓 {nombre}",
             description=(
-                f"**Comando F8:**
-```{datos['connect']}```
-"
-                f"**Próximo reinicio:** {prox_txt}
+            f"**Comando F8:**\n```{datos['connect']}```\n"
+            f"**Próximo reinicio:** {prox_txt}\n\n"
+            f"{aviso_dc}"
 
-"
-                f"{aviso_dc}"
             ),
             color=datos.get("color", 0x00A8FF)
         )
