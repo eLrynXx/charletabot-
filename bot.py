@@ -2,16 +2,17 @@ import os
 import re
 import json
 import discord
-from discord.ext import commands
 from discord import app_commands
+from discord.ext import commands
 import asyncio
 import random
-from datetime import datetime
+import aiohttp
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from threading import Thread
 from flask import Flask
-import aiohttp
 
+# --- MINI SERVIDOR WEB (NO TOCAR) ---
 app = Flask('')
 
 @app.route('/')
@@ -25,137 +26,76 @@ def keep_alive():
     t = Thread(target=run)
     t.start()
 
+# --- CONFIGURACIÓN DEL BOT ---
 intents = discord.Intents.default()
 intents.message_content = True
 intents.voice_states = True
 intents.guilds = True
 intents.members = True
+bot = commands.Bot(command_prefix="!", intents=intents)
 
-class CharletaBot(commands.Bot):
-    def __init__(self):
-        super().__init__(command_prefix="!", intents=intents)
-
-    async def setup_hook(self):
-        self.add_view(VistaRolesPermanente())
-        await self.tree.sync()
-
-bot = CharletaBot()
-
+# ID del canal de rangos
 CANAL_RANGOS_ID = 1476985011650691172
-ARCHIVO_DESTACADOS = "destacados.json"
 
-DESTACADOS_BASE = [
-    {
-        "id": "ory",
+# --- ARCHIVO DE DESTACADOS PERSISTENTES ---
+ARCHIVO_DESTACADOS = "servidores_destacados.json"
+
+DESTACADOS_FIJOS = {
+    "ory": {
         "nombre": "Oryzon RP",
         "emoji": "🌟",
-        "comando": "connect ovj48byi.filter.evo-shield.com",
-        "cfx_id": "ovj48byi",
+        "connect": "connect ovj48byi.filter.evo-shield.com",
+        "codigo": "ovj48byi",
         "fijo": True
     },
-    {
-        "id": "check",
+    "check": {
         "nombre": "Check point",
         "emoji": "🚩",
-        "comando": "connect 8gdxovsw.filter.evo-filter.com",
-        "cfx_id": "8gdxovsw",
+        "connect": "connect 8gdxovsw.filter.evo-filter.com",
+        "codigo": "8gdxovsw",
         "fijo": True
     }
-]
+}
 
 def cargar_destacados():
-    lista = list(DESTACADOS_BASE)
+    datos = dict(DESTACADOS_FIJOS)
     if os.path.exists(ARCHIVO_DESTACADOS):
         try:
             with open(ARCHIVO_DESTACADOS, "r", encoding="utf-8") as f:
                 extra = json.load(f)
-                if isinstance(extra, list):
-                    lista.extend(extra)
+                datos.update(extra)
         except Exception:
             pass
-    return lista
+    return datos
 
-def guardar_destacados_extra(extra_list):
+def guardar_extra_destacado(clave, info):
+    extra = {}
+    if os.path.exists(ARCHIVO_DESTACADOS):
+        try:
+            with open(ARCHIVO_DESTACADOS, "r", encoding="utf-8") as f:
+                extra = json.load(f)
+        except Exception:
+            pass
+    extra[clave] = info
+    with open(ARCHIVO_DESTACADOS, "w", encoding="utf-8") as f:
+        json.dump(extra, f, ensure_ascii=False, indent=2)
+
+def borrar_extra_destacado(clave):
+    if not os.path.exists(ARCHIVO_DESTACADOS):
+        return False
     try:
-        with open(ARCHIVO_DESTACADOS, "w", encoding="utf-8") as f:
-            json.dump(extra_list, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print(f"Error guardando destacados: {e}")
-
-def limpiar_nombre_fivem(texto):
-    if not texto:
-        return ""
-    return re.sub(r'\^[0-9]', '', texto).strip()
-
-def extraer_cfx_id(entrada):
-    entrada = entrada.strip()
-    m1 = re.search(r'servers\.fivem\.net/servers/detail/([a-zA-Z0-9]+)', entrada)
-    if m1:
-        return m1.group(1).lower()
-    m2 = re.search(r'cfx\.re/join/([a-zA-Z0-9]+)', entrada)
-    if m2:
-        return m2.group(1).lower()
-    m3 = re.match(r'^(?:connect\s+)?([a-zA-Z0-9]{5,8})$', entrada, re.IGNORECASE)
-    if m3:
-        return m3.group(1).lower()
-    return None
-
-async def obtener_info_servidor_fivem(cfx_id):
-    if not cfx_id:
-        return None
-    url = f"https://servers-frontend.fivem.net/api/servers/single/{cfx_id}"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
-        "Accept": "application/json"
-    }
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=4)) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    info = data.get("Data", {})
-                    nombre_limpio = limpiar_nombre_fivem(info.get("hostname", ""))
-                    endpoints = info.get("connectEndPoints", [])
-                    endpoint_principal = ""
-                    if isinstance(endpoints, list) and len(endpoints) > 0:
-                        ep = str(endpoints[0]).strip()
-                        ep = re.sub(r'^https?://', '', ep).rstrip('/')
-                        endpoint_principal = ep
-                    return {
-                        "nombre": nombre_limpio,
-                        "clients": info.get("clients", 0),
-                        "max": info.get("sv_maxclients", 0),
-                        "endpoint": endpoint_principal
-                    }
+        with open(ARCHIVO_DESTACADOS, "r", encoding="utf-8") as f:
+            extra = json.load(f)
+        if clave in extra:
+            del extra[clave]
+            with open(ARCHIVO_DESTACADOS, "w", encoding="utf-8") as f:
+                json.dump(extra, f, ensure_ascii=False, indent=2)
+            return True
     except Exception:
         pass
-    return None
+    return False
 
-def calcular_texto_cola(clients, max_clients, es_checkpoint=False):
-    if max_clients <= 0:
-        return ""
-    porcentaje = clients / max_clients
-    ahora_es = datetime.now(ZoneInfo("Europe/Madrid"))
-    hora = ahora_es.hour
-
-    if clients < max_clients and porcentaje < 0.96:
-        return f"🟢 **{clients}/{max_clients}** jugadores • Sin cola"
-
-    if es_checkpoint:
-        if hora >= 21 or hora <= 1:
-            cola = "1h 30m - 2h"
-        elif 17 <= hora < 21:
-            cola = "1h"
-        else:
-            cola = "20m - 40m"
-    else:
-        if hora >= 21 or hora <= 1:
-            cola = "30m - 1h"
-        else:
-            cola = "10m - 20m"
-
-    return f"🔴 **{clients}/{max_clients}** jugadores • **COLA T. APROX: {cola}**"
-
+# --- DICCIONARIO EXACTO DE JUEGOS, ROLES Y CANALES ---
 JUEGOS = {
     "fivem": {"nombre": "FiveM", "emoji": "🚓", "rol_id": 1476985696345653329, "canal_id": 1576186355883573478},
     "fortnite": {"nombre": "Fortnite", "emoji": "🔫", "rol_id": 1476985762120466494, "canal_id": 1576186563652616233},
@@ -168,6 +108,78 @@ JUEGOS = {
     "amongus": {"nombre": "Among Us", "emoji": "🚀", "rol_id": 1573324656167878708, "canal_id": 1573327916698439720},
 }
 
+# --- CONTROL DE COOLDOWNS Y LÍMITES DE 'JUGAR' ---
+# Cooldown por usuario: 1m 30s (90 segundos)
+cooldown_usuarios = {}
+# Límite por juego: máx 2 avisos -> bloqueo de 10 minutos (600 segundos)
+conteo_juegos = {}
+bloqueo_juegos = {}
+
+# --- CONSULTA EN VIVO DE SERVIDOR INDIVIDUAL Y COLA ---
+HEADERS_CFX = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json"
+}
+
+def limpiar_nombre_fivem(nombre_raw):
+    return re.sub(r"\^[0-9]", "", nombre_raw).strip()
+
+async def obtener_info_cfx(codigo):
+    if not codigo:
+        return None
+    url = f"https://servers-frontend.fivem.net/api/servers/single/{codigo}"
+    try:
+        async with aiohttp.ClientSession(headers=HEADERS_CFX) as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=4)) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    info = data.get("Data", {})
+                    return {
+                        "nombre": limpiar_nombre_fivem(info.get("hostname", "")),
+                        "jugadores": info.get("clients", 0),
+                        "max": info.get("sv_maxclients", 0),
+                        "endpoints": info.get("connectEndPoints", [])
+                    }
+    except Exception:
+        pass
+    return None
+
+def calcular_estado_cola(info):
+    if not info or info.get("max", 0) <= 0:
+        return None
+    jugadores = info["jugadores"]
+    max_jug = info["max"]
+    porcentaje = jugadores / max_jug
+
+    ahora_es = datetime.now(ZoneInfo("Europe/Madrid"))
+    hora = ahora_es.hour
+    es_hora_punta = (hora >= 21 or hora < 2)
+
+    if porcentaje < 0.96:
+        return f"🟢 **{jugadores}/{max_jug}** • Sin cola (entras directo)"
+    else:
+        if es_hora_punta:
+            return f"🔴 **{jugadores}/{max_jug}** • **COLA T. APROX: 1h 30m - 2h**"
+        else:
+            return f"🔴 **{jugadores}/{max_jug}** • **COLA T. APROX: 1h**"
+
+def extraer_codigo_fivem(entrada):
+    texto = entrada.strip()
+    m1 = re.search(r"servers/detail/([a-zA-Z0-9]+)", texto)
+    if m1:
+        return m1.group(1).lower()
+    m2 = re.search(r"cfx\.re/join/([a-zA-Z0-9]+)", texto)
+    if m2:
+        return m2.group(1).lower()
+    m3 = re.search(r"([a-zA-Z0-9]{5,8})\.filter\.", texto)
+    if m3:
+        return m3.group(1).lower()
+    limpio = texto.replace("connect ", "").strip()
+    if re.fullmatch(r"[a-zA-Z0-9]{5,8}", limpio):
+        return limpio.lower()
+    return None
+
+# --- 1. BOTONES PERMANENTES DE ROLES (#RANGOS) ---
 class BotonRol(discord.ui.Button):
     def __init__(self, clave, datos):
         super().__init__(
@@ -198,26 +210,37 @@ class VistaRolesPermanente(discord.ui.View):
         for clave, datos in JUEGOS.items():
             self.add_item(BotonRol(clave, datos))
 
-class MenuDestacadosIP(discord.ui.Select):
+@bot.event
+async def on_ready():
+    bot.add_view(VistaRolesPermanente())
+    try:
+        synced = await bot.tree.sync()
+        print(f"Comandos slash sincronizados: {len(synced)}")
+    except Exception as e:
+        print(f"Error sincronizando slash: {e}")
+    print(f"Conectado como {bot.user}")
+
+# --- 2. MENÚ DE DESTACADOS PARA 'IP' EN EL CHAT ---
+class MenuDestacados(discord.ui.Select):
     def __init__(self, autor):
         self.autor = autor
-        self.destacados = cargar_destacados()
+        destacados = cargar_destacados()
         opciones = []
-        for srv in self.destacados[:25]:
-            em = srv.get("emoji", "🎮")
+        for clave, datos in list(destacados.items())[:25]:
+            emoji_val = datos.get("emoji") or "🎮"
             try:
                 opciones.append(discord.SelectOption(
-                    label=srv["nombre"][:100],
-                    description=f"Conectar a {srv['nombre']}"[:100],
-                    emoji=em,
-                    value=srv["id"]
+                    label=datos["nombre"][:100],
+                    description="Ver connect, cola y botón directo",
+                    emoji=emoji_val,
+                    value=clave
                 ))
             except Exception:
                 opciones.append(discord.SelectOption(
-                    label=srv["nombre"][:100],
-                    description=f"Conectar a {srv['nombre']}"[:100],
+                    label=datos["nombre"][:100],
+                    description="Ver connect, cola y botón directo",
                     emoji="🎮",
-                    value=srv["id"]
+                    value=clave
                 ))
         super().__init__(placeholder="Elige un servidor destacado...", options=opciones)
 
@@ -226,30 +249,43 @@ class MenuDestacadosIP(discord.ui.Select):
             await interaction.response.send_message("Este menú no es tuyo, pon `ip` en el chat para sacar el tuyo.", ephemeral=True)
             return
 
-        elegido_id = self.values[0]
-        srv = next((s for s in self.destacados if s["id"] == elegido_id), None)
-        if not srv:
-            await interaction.response.send_message("❌ No encontré ese servidor.", ephemeral=True)
+        destacados = cargar_destacados()
+        datos = destacados.get(self.values[0])
+        if not datos:
+            await interaction.response.send_message("❌ Ese servidor ya no está en destacados.", ephemeral=True)
             return
 
         await interaction.response.defer()
 
-        info_vivo = await obtener_info_servidor_fivem(srv.get("cfx_id"))
-        linea_estado = ""
-        if info_vivo and info_vivo.get("max", 0) > 0:
-            es_cp = (srv["id"] == "check")
-            txt_cola = calcular_texto_cola(info_vivo["clients"], info_vivo["max"], es_checkpoint=es_cp)
-            if txt_cola:
-                linea_estado = f"📊 Estado: {txt_cola}\n\n"
+        nombre = datos["nombre"]
+        comando = datos["connect"]
+        codigo = datos.get("codigo") or extraer_codigo_fivem(comando)
+
+        info_vivo = await obtener_info_cfx(codigo)
+        estado_txt = calcular_estado_cola(info_vivo)
+
+        desc = f"Toma {self.autor.mention}, pégalo en el **F8** o dale al botón de abajo:\n\n`{comando}`"
+        if estado_txt:
+            desc = f"📊 Estado: {estado_txt}\n\n" + desc
 
         embed_ip = discord.Embed(
-            title=f"🎮 {srv['nombre']}",
-            description=f"{linea_estado}Toma {self.autor.mention}, pégalo en el **F8**:\n\n`{srv['comando']}`",
+            title=f"🎮 {nombre}",
+            description=desc,
             color=discord.Color.green()
         )
         embed_ip.set_footer(text="Se borra en 15s para no ensuciar.")
 
-        await interaction.edit_original_response(content=self.autor.mention, embed=embed_ip, view=None)
+        vista_conectar = None
+        if codigo:
+            vista_conectar = discord.ui.View()
+            vista_conectar.add_item(discord.ui.Button(
+                label="Conectar directo a FiveM",
+                emoji="🎮",
+                style=discord.ButtonStyle.link,
+                url=f"https://cfx.re/join/{codigo}"
+            ))
+
+        await interaction.message.edit(content=self.autor.mention, embed=embed_ip, view=vista_conectar)
 
         await asyncio.sleep(15)
         try:
@@ -257,10 +293,10 @@ class MenuDestacadosIP(discord.ui.Select):
         except Exception:
             pass
 
-class VistaIP(discord.ui.View):
+class VistaIPChat(discord.ui.View):
     def __init__(self, autor):
         super().__init__(timeout=30)
-        self.add_item(MenuDestacadosIP(autor))
+        self.add_item(MenuDestacados(autor))
         self.add_item(discord.ui.Button(
             label="Buscar en la web de FiveM",
             emoji="🌐",
@@ -274,99 +310,84 @@ class VistaIP(discord.ui.View):
         except Exception:
             pass
 
-ip_group = app_commands.Group(name="ip", description="Gestionar servidores destacados de FiveM")
+# --- 3. COMANDOS SLASH '/ip añadir' Y '/ip quitar' (SOLO ADMINS) ---
+grupo_ip = app_commands.Group(name="ip", description="Gestionar servidores destacados de FiveM")
 
-@ip_group.command(name="añadir", description="Añade un servidor nuevo a los destacados de ip (Solo Admins)")
+@grupo_ip.command(name="añadir", description="(Solo Admins) Añade un servidor pegando su enlace o código de FiveM")
 @app_commands.describe(
-    enlace="Pega el link de FiveM (ej. https://servers.fivem.net/servers/detail/krkbr6) o su código",
-    nombre="Nombre del servidor (opcional si el bot lo detecta solo)",
-    emoji="Emoji normal de teclado para el menú (ej. 🔥, 🚓, 🏎️)"
+    enlace="Pega el link de FiveM (servers.fivem.net o cfx.re/join/...) o el código",
+    nombre="Nombre opcional (si lo dejas vacío intentará sacarlo automático)",
+    emoji="Emoji opcional (ej. 🌟, 🚓, 🔥)"
 )
 async def ip_anadir(interaction: discord.Interaction, enlace: str, nombre: str = None, emoji: str = "🎮"):
     if not interaction.user.guild_permissions.administrator:
-        await interaction.response.send_message("❌ Solo los admins pueden añadir servidores destacados.", ephemeral=True)
+        await interaction.response.send_message("❌ Solo los administradores pueden añadir servidores destacados.", ephemeral=True)
         return
 
     await interaction.response.defer(ephemeral=True)
 
-    cfx_id = extraer_cfx_id(enlace)
-    info_api = await obtener_info_servidor_fivem(cfx_id) if cfx_id else None
-
-    if cfx_id:
-        if info_api and info_api.get("endpoint"):
-            comando_final = f"connect {info_api['endpoint']}"
+    codigo = extraer_codigo_fivem(enlace)
+    if codigo:
+        info = await obtener_info_cfx(codigo)
+        endpoints = info.get("endpoints", []) if info else []
+        if endpoints and len(endpoints) > 0:
+            comando_final = f"connect {endpoints[0]}"
         else:
-            comando_final = f"connect {cfx_id}"
+            comando_final = f"connect {codigo}"
+
+        if nombre:
+            nombre_final = nombre.strip()
+        elif info and info.get("nombre"):
+            nombre_final = info["nombre"][:60]
+        else:
+            nombre_final = f"Servidor ({codigo})"
     else:
         limpio = enlace.strip()
-        if not limpio.lower().startswith("connect "):
-            comando_final = f"connect {limpio}"
-        else:
-            comando_final = limpio
+        comando_final = limpio if limpio.lower().startswith("connect ") else f"connect {limpio}"
+        nombre_final = nombre.strip() if nombre else limpio[:50]
 
-    nombre_final = nombre.strip() if nombre else ""
-    if not nombre_final:
-        if info_api and info_api.get("nombre"):
-            nombre_final = info_api["nombre"][:45]
-        elif cfx_id:
-            nombre_final = f"Servidor {cfx_id.upper()}"
-        else:
-            nombre_final = "Servidor FiveM"
+    clave = re.sub(r"[^a-zA-Z0-9]", "", nombre_final.lower())[:20] or f"srv{random.randint(100,999)}"
+    emoji_limpio = emoji.strip()[:2] if emoji and not emoji.strip().startswith(":") else "🎮"
 
-    emoji_limpio = emoji.strip() if emoji and not emoji.strip().startswith(":") else "🎮"
-
-    actuales = cargar_destacados()
-    extras = [s for s in actuales if not s.get("fijo")]
-
-    nuevo_id = f"custom_{cfx_id or random.randint(1000, 9999)}"
-    extras = [s for s in extras if s["id"] != nuevo_id]
-
-    extras.append({
-        "id": nuevo_id,
+    guardar_extra_destacado(clave, {
         "nombre": nombre_final,
         "emoji": emoji_limpio,
-        "comando": comando_final,
-        "cfx_id": cfx_id or "",
+        "connect": comando_final,
+        "codigo": codigo,
         "fijo": False
     })
 
-    guardar_destacados_extra(extras)
     await interaction.followup.send(
-        f"✅ **{nombre_final}** añadido a los servidores destacados de `ip`.\nComando guardado: `{comando_final}`",
+        f"✅ **{nombre_final}** añadido a los servidores destacados de `ip`.\n"
+        f"Comando guardado: `{comando_final}`",
         ephemeral=True
     )
 
-@ip_group.command(name="quitar", description="Quita un servidor añadido de los destacados de ip (Solo Admins)")
+@grupo_ip.command(name="quitar", description="(Solo Admins) Quita un servidor añadido de los destacados")
 @app_commands.describe(servidor="Elige el servidor que quieres quitar")
 async def ip_quitar(interaction: discord.Interaction, servidor: str):
     if not interaction.user.guild_permissions.administrator:
-        await interaction.response.send_message("❌ Solo los admins pueden quitar servidores destacados.", ephemeral=True)
+        await interaction.response.send_message("❌ Solo los administradores pueden quitar servidores destacados.", ephemeral=True)
         return
 
-    actuales = cargar_destacados()
-    extras = [s for s in actuales if not s.get("fijo")]
-
-    encontrado = next((s for s in extras if s["id"] == servidor), None)
-    if not encontrado:
-        await interaction.response.send_message("❌ Ese servidor no se puede borrar o no existe.", ephemeral=True)
-        return
-
-    nuevos_extras = [s for s in extras if s["id"] != servidor]
-    guardar_destacados_extra(nuevos_extras)
-    await interaction.response.send_message(f"🗑️ **{encontrado['nombre']}** eliminado de los destacados.", ephemeral=True)
+    if borrar_extra_destacado(servidor):
+        await interaction.response.send_message("🗑️ Servidor eliminado de los destacados.", ephemeral=True)
+    else:
+        await interaction.response.send_message("❌ No se puede borrar un servidor fijo o no existe.", ephemeral=True)
 
 @ip_quitar.autocomplete("servidor")
-async def quitar_autocomplete(interaction: discord.Interaction, current: str):
-    actuales = cargar_destacados()
-    extras = [s for s in actuales if not s.get("fijo")]
-    return [
-        app_commands.Choice(name=s["nombre"][:100], value=s["id"])
-        for s in extras
-        if current.lower() in s["nombre"].lower()
-    ][:25]
+async def autocomplete_quitar(interaction: discord.Interaction, current: str):
+    destacados = cargar_destacados()
+    opciones = []
+    for clave, datos in destacados.items():
+        if not datos.get("fijo", False):
+            if current.lower() in datos["nombre"].lower():
+                opciones.append(app_commands.Choice(name=datos["nombre"][:100], value=clave))
+    return opciones[:25]
 
-bot.tree.add_command(ip_group)
+bot.tree.add_command(grupo_ip)
 
+# --- 4. MENÚ PARA AVISAR A ROLES CON FILTRO, COOLDOWN Y LÍMITE ---
 class MenuJuegos(discord.ui.Select):
     def __init__(self, autor):
         self.autor = autor
@@ -383,6 +404,58 @@ class MenuJuegos(discord.ui.Select):
 
         clave = self.values[0]
         datos = JUEGOS[clave]
+        ahora = datetime.now()
+
+        # 1. Comprobar si tiene el rol del juego elegido
+        rol_juego = interaction.guild.get_role(datos["rol_id"])
+        if not rol_juego or rol_juego not in interaction.user.roles:
+            try:
+                await interaction.message.delete()
+            except Exception:
+                pass
+            await interaction.response.send_message(
+                f"❌ No tienes el rol de **{datos['nombre']}**. Ve a <#{CANAL_RANGOS_ID}> y añádete el rol para poder anunciar tu juego.",
+                ephemeral=True
+            )
+            return
+
+        # 2. Comprobar si el juego está bloqueado por límite (10 minutos)
+        fin_bloqueo = bloqueo_juegos.get(clave)
+        if fin_bloqueo and ahora < fin_bloqueo:
+            restante = int((fin_bloqueo - ahora).total_seconds())
+            mins, segs = divmod(restante, 60)
+            try:
+                await interaction.message.delete()
+            except Exception:
+                pass
+            await interaction.response.send_message(
+                f"⏳ Se ha llegado al límite de anuncios para **{datos['nombre']}**. Vuelve a intentarlo en **{mins}m {segs}s**.",
+                ephemeral=True
+            )
+            return
+        elif fin_bloqueo and ahora >= fin_bloqueo:
+            del bloqueo_juegos[clave]
+            conteo_juegos[clave] = 0
+
+        # 3. Comprobar cooldown del usuario (1m 30s = 90s)
+        ultimo_uso = cooldown_usuarios.get(interaction.user.id)
+        if ultimo_uso and (ahora - ultimo_uso).total_seconds() < 90:
+            restante = int(90 - (ahora - ultimo_uso).total_seconds())
+            mins, segs = divmod(restante, 60)
+            try:
+                await interaction.message.delete()
+            except Exception:
+                pass
+            await interaction.response.send_message(
+                f"⏳ Tranquilo, espera **{mins}m {segs}s** antes de volver a anunciar otro juego.",
+                ephemeral=True
+            )
+            return
+
+        # Registrar uso del usuario y conteo del juego
+        cooldown_usuarios[interaction.user.id] = ahora
+        conteo_juegos[clave] = conteo_juegos.get(clave, 0) + 1
+
         mencion_rol = f"<@&{datos['rol_id']}>"
         canal_destino = interaction.guild.get_channel(datos["canal_id"])
 
@@ -395,12 +468,29 @@ class MenuJuegos(discord.ui.Select):
 
         await interaction.message.delete()
 
-        if canal_destino:
-            await canal_destino.send(random.choice(frases))
-            if canal_destino.id != interaction.channel.id:
-                await interaction.followup.send(f"✅ Toque dado en {canal_destino.mention}", ephemeral=True)
-        else:
-            await interaction.channel.send(random.choice(frases))
+        destino = canal_destino if canal_destino else interaction.channel
+        # El mensaje de la gente buscando partida SE QUEDA permanente
+        await destino.send(random.choice(frases))
+
+        if destino.id != interaction.channel.id:
+            await interaction.followup.send(f"✅ Toque dado en {destino.mention}", ephemeral=True)
+
+        # 4. Si llega al límite de 2 anuncios por juego -> bloqueo de 10 minutos
+        if conteo_juegos[clave] >= 2:
+            bloqueo_juegos[clave] = datetime.now() + timedelta(minutes=10)
+            conteo_juegos[clave] = 0
+            aviso_limite = await destino.send(
+                f"⏳ Se ha llegado al límite de anuncios de **{datos['nombre']}**. Se podrá volver a avisar en **10 minutos**."
+            )
+            # Se queda 10 minutos (600s) visible y luego se borra solo
+            asyncio.create_task(borrar_tras_espera(aviso_limite, 600))
+
+async def borrar_tras_espera(mensaje, segundos):
+    await asyncio.sleep(segundos)
+    try:
+        await mensaje.delete()
+    except Exception:
+        pass
 
 class VistaJuegos(discord.ui.View):
     def __init__(self, autor):
@@ -413,6 +503,7 @@ class VistaJuegos(discord.ui.View):
         except Exception:
             pass
 
+# --- 5. CREADOR DE CUEVAS AUTOMÁTICO ---
 canales_temporales = []
 
 @bot.event
@@ -431,10 +522,7 @@ async def on_voice_state_update(member, before, after):
             canales_temporales.remove(before.channel.id)
             await before.channel.delete()
 
-@bot.event
-async def on_ready():
-    print(f"Conectado como {bot.user}")
-
+# --- EVENTO PRINCIPAL DE MENSAJES ---
 @bot.event
 async def on_message(message):
     if message.author.bot:
@@ -442,24 +530,27 @@ async def on_message(message):
 
     texto = message.content.lower().strip()
 
+    # COMANDO ADMIN: !panelroles (Solo botones de roles + guía de 'jugar')
     if texto == "!panelroles" and message.author.guild_permissions.administrator:
         try:
             await message.delete()
         except Exception:
             pass
         embed_roles = discord.Embed(
-            title="🎮 ROLES DE JUEGOS Y AVISOS",
+            title="🎮 ROLES DE JUEGOS",
             description=(
                 "Pulsa los botones de abajo para **ponerte o quitarte** los roles de los juegos a los que sueles darle.\n"
                 "*(Si ya tenías el rol puesto de antes, no te preocupes que no se borra).*\n\n"
-                "**📌 ¿Cómo funciona el comando `jugar`?**\n"
-                "• Escribe **`jugar`** en cualquier chat, elige el juego en el menú y el bot avisará automáticamente en su canal mencionando a todos los que tengan ese rol para entrar a llamada."
+                "**📌 ¿Cómo avisar para jugar?**\n"
+                "• Escribe **`jugar`** en cualquier chat, elige el juego en el menú y el bot avisará a la gente que tenga ese rol en su canal correspondiente.\n"
+                "• Necesitas tener el rol del juego puesto para poder anunciarlo."
             ),
             color=discord.Color.purple()
         )
         embed_roles.set_footer(text="CHARLETA⭐ • Selecciona tus juegos abajo")
         await message.channel.send(embed=embed_roles, view=VistaRolesPermanente())
 
+    # COMANDO ADMIN: !avisoroles
     elif texto == "!avisoroles" and message.author.guild_permissions.administrator:
         try:
             await message.delete()
@@ -469,19 +560,54 @@ async def on_message(message):
             f"@everyone acordaos de darle a los botones en <#{CANAL_RANGOS_ID}> para estar atentos cuando alguien quiera jugar a algo."
         )
 
+    # COMANDO ADMIN: !guiafivem (Guía separada solo para FiveM)
+    elif texto == "!guiafivem" and message.author.guild_permissions.administrator:
+        try:
+            await message.delete()
+        except Exception:
+            pass
+        embed_fivem = discord.Embed(
+            title="🚓 GUÍA DE FIVEM EN CHARLETA",
+            description=(
+                "• **`ip`** → Escríbelo en el chat para sacar al instante los servidores donde solemos entrar, ver si hay cola aproximada y entrar directo con un clic sin abrir el F8.\n"
+                "• **`/ip añadir`** *(Solo Admins)* → Pega el enlace de cualquier servidor de FiveM para dejarlo guardado en la lista rápida de `ip`."
+            ),
+            color=discord.Color.blue()
+        )
+        await message.channel.send(embed=embed_fivem)
+
+    # COMANDO ADMIN: !guiavoz (Guía separada solo para las cuevas de voz)
+    elif texto == "!guiavoz" and message.author.guild_permissions.administrator:
+        try:
+            await message.delete()
+        except Exception:
+            pass
+        embed_voz = discord.Embed(
+            title="🔊 CUEVAS TEMPORALES",
+            description=(
+                "• Si están todas las salas llenas o queréis vuestro propio hueco, entra al canal **`➕ Crear Cueva`**.\n"
+                "• El bot te creará automáticamente tu propia sala (**`🔊 Cueva de [Tu Nombre]`**) y te meterá dentro.\n"
+                "• Cuando os salgáis todos, la sala se borra sola para no dejar canales vacíos."
+            ),
+            color=discord.Color.teal()
+        )
+        await message.channel.send(embed=embed_voz)
+
+    # COMANDO: ip (Destacados + botón directo)
     elif texto == "ip":
         try:
             await message.delete()
         except Exception:
             pass
         embed = discord.Embed(
-            description=f"Dime {message.author.mention}, ¿a qué servidor vas a entrar?\n*(Si buscas otro nuevo, dale al botón de abajo)*",
+            description=f"Dime {message.author.mention}, ¿a qué servidor vas a entrar?\n*(Si buscas otro distinto, dale al botón web de abajo)*",
             color=discord.Color.blurple()
         )
-        vista = VistaIP(message.author)
+        vista = VistaIPChat(message.author)
         msg = await message.channel.send(content=message.author.mention, embed=embed, view=vista)
         vista.mensaje = msg
 
+    # COMANDO: jugar
     elif texto == "jugar":
         try:
             await message.delete()
