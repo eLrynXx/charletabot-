@@ -1,13 +1,14 @@
 import os
-import discord
-from discord.ext import commands
+import re
 import asyncio
 import random
-import re
-import aiohttp
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from threading import Thread
+
+import aiohttp
+import discord
+from discord.ext import commands
 from flask import Flask
 
 # --- MINI SERVIDOR WEB (NO TOCAR) ---
@@ -24,7 +25,7 @@ def keep_alive():
     t = Thread(target=run)
     t.start()
 
-# --- CONFIGURACIÓN DEL BOT ---
+# --- CONFIGURACION DEL BOT ---
 intents = discord.Intents.default()
 intents.message_content = True
 intents.voice_states = True
@@ -47,81 +48,114 @@ JUEGOS = {
     "amongus": {"nombre": "Among Us", "emoji": "🚀", "rol_id": 1573324656167878708, "canal_id": 1573327916698439720},
 }
 
-# --- FUNCIONES DE API FIVEM Y COLA ---
-def limpiar_nombre_fivem(nombre):
-    return re.sub(r'\^[0-9]', '', nombre).strip()
+SERVIDORES_RAPIDOS = {
+    "ory": {
+        "nombre": "Oryzon RP",
+        "cfx": "ovj48byi",
+        "connect": "connect ovj48byi.filter.evo-shield.com",
+        "tiene_cola_alta": False,
+    },
+    "check": {
+        "nombre": "Check point",
+        "cfx": "8gdxovsw",
+        "connect": "connect 8gdxovsw.filter.evo-filter.com",
+        "tiene_cola_alta": True,
+    },
+}
 
-async def obtener_estado_servidor(codigo_cfx):
-    url = f"https://servers-frontend.fivem.net/api/servers/single/{codigo_cfx}"
+# --- UTILIDADES DE FIVEM ---
+def limpiar_nombre_fivem(texto: str) -> str:
+    limpio = re.sub(r"\^[0-9a-zA-Z]", "", texto or "")
+    limpio = re.sub(r"\s+", " ", limpio).strip()
+    return limpio or "Servidor sin nombre"
+
+def estimar_cola(jugadores: int, max_jugadores: int, es_checkpoint: bool) -> str:
+    if max_jugadores <= 0:
+        return "Sin datos en vivo"
+    ratio = jugadores / max_jugadores
+    if ratio < 0.96:
+        return f"🟢 **{jugadores}/{max_jugadores}** • Sin cola (entras directo)"
+
+    hora_es = datetime.now(ZoneInfo("Europe/Madrid")).hour
+    if es_checkpoint:
+        if 21 <= hora_es or hora_es <= 1:
+            cola = "1h 30m - 2h"
+        elif 17 <= hora_es < 21:
+            cola = "1h - 1h 30m"
+        else:
+            cola = "20m - 45m"
+    else:
+        if 21 <= hora_es or hora_es <= 1:
+            cola = "20m - 40m"
+        else:
+            cola = "5m - 15m"
+
+    return f"🔴 **{jugadores}/{max_jugadores}** • **COLA T. APROX: {cola}**"
+
+async def consultar_servidor_cfx(cfx_id: str):
+    url = f"https://servers-frontend.fivem.net/api/servers/single/{cfx_id}"
     headers = {"User-Agent": "Mozilla/5.0"}
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, headers=headers, timeout=8) as resp:
+        async with aiohttp.ClientSession(headers=headers) as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=6)) as resp:
                 if resp.status == 200:
                     data = await resp.json()
                     info = data.get("Data", {})
-                    jugadores = info.get("clients", 0)
-                    max_jugadores = info.get("sv_maxclients", 0)
-                    return jugadores, max_jugadores
+                    return info.get("clients", 0), info.get("sv_maxclients", 0)
     except Exception:
         pass
     return None, None
 
-def calcular_cola_aprox(jugadores, max_jugadores):
-    if jugadores is None or max_jugadores is None or max_jugadores == 0:
-        return "⚪ Estado no disponible ahora mismo"
-
-    porcentaje = jugadores / max_jugadores
-    hora_es = datetime.now(ZoneInfo("Europe/Madrid")).hour
-
-    if porcentaje < 0.96:
-        return f"🟢 **{jugadores}/{max_jugadores}** • Sin cola (entras directo)"
-    else:
-        if 21 <= hora_es or hora_es < 2:
-            cola = "1h 30m - 2h"
-        elif 17 <= hora_es < 21:
-            cola = "45m - 1h"
-        else:
-            cola = "15m - 30m"
-        return f"🔴 **{jugadores}/{max_jugadores}** • **COLA T. APROX: {cola}**"
-
-async def buscar_servidores_fivem(termino):
+async def buscar_servidores_fivem(termino: str):
     url = "https://servers-frontend.fivem.net/api/servers/streamRedir/"
     headers = {"User-Agent": "Mozilla/5.0"}
+    termino_low = termino.lower().strip()
     resultados = []
-    termino_low = termino.lower()
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, headers=headers, timeout=12) as resp:
-                if resp.status == 200:
-                    raw = await resp.read()
-                    texto = raw.decode("latin-1", errors="ignore")
-                    bloques = texto.split("\x00\x00\x00")
-                    for b in bloques:
-                        if termino_low in b.lower():
-                            m_id = re.search(r'([a-z0-9]{6})', b)
-                            m_host = re.search(r'"hostname":"([^"]+)"', b)
-                            m_cli = re.search(r'"clients":(\d+)', b)
-                            m_max = re.search(r'"sv_maxclients":(\d+)', b)
-                            m_loc = re.search(r'"locale":"([^"]+)"', b)
-                            if m_id and m_host:
-                                nombre_limpio = limpiar_nombre_fivem(m_host.group(1))
-                                if termino_low in nombre_limpio.lower():
-                                    cli = int(m_cli.group(1)) if m_cli else 0
-                                    mx = int(m_max.group(1)) if m_max else 0
-                                    loc = m_loc.group(1).lower() if m_loc else ""
-                                    resultados.append({
-                                        "id": m_id.group(1),
-                                        "nombre": nombre_limpio[:85],
-                                        "clients": cli,
-                                        "max": mx,
-                                        "locale": loc
-                                    })
+        async with aiohttp.ClientSession(headers=headers) as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=12)) as resp:
+                if resp.status != 200:
+                    return []
+                raw = await resp.read()
+                texto = raw.decode("utf-8", errors="ignore")
+                partes = texto.split("\x00\x00\x00")
+                for bloque in partes:
+                    if termino_low not in bloque.lower():
+                        continue
+                    m_id = re.search(r"([a-z0-9]{6,8})\x12", bloque)
+                    if not m_id:
+                        continue
+                    cfx_id = m_id.group(1)
+                    m_host = re.search(r"sv_projectName\x00([^\x00\x01-\x1f]{3,100})", bloque)
+                    if not m_host:
+                        m_host = re.search(r"hostname\x00([^\x00\x01-\x1f]{3,100})", bloque)
+                    nombre = limpiar_nombre_fivem(m_host.group(1)) if m_host else f"Servidor {cfx_id}"
+                    if termino_low not in nombre.lower():
+                        continue
+                    m_locale = re.search(r"locale\x00([a-zA-Z]{2}[-_][a-zA-Z]{2})", bloque)
+                    locale = m_locale.group(1).lower() if m_locale else ""
+                    m_clients = re.search(r'"clients"\s*:\s*(\d+)', bloque)
+                    m_max = re.search(r'"sv_maxclients"\s*:\s*(\d+)', bloque)
+                    jugadores = int(m_clients.group(1)) if m_clients else 0
+                    max_jug = int(m_max.group(1)) if m_max else 0
+                    resultados.append({
+                        "id": cfx_id,
+                        "nombre": nombre[:80],
+                        "jugadores": jugadores,
+                        "max": max_jug,
+                        "locale": locale,
+                    })
     except Exception:
-        pass
+        return []
 
-    unicos = {r["id"]: r for r in resultados}.values()
-    return sorted(unicos, key=lambda x: x["clients"], reverse=True)
+    unicos = {}
+    for r in resultados:
+        if r["id"] not in unicos or r["jugadores"] > unicos[r["id"]]["jugadores"]:
+            unicos[r["id"]] = r
+
+    lista = list(unicos.values())
+    lista.sort(key=lambda x: x["jugadores"], reverse=True)
+    return lista
 
 # --- 1. BOTONES PERMANENTES DE ROLES (#RANGOS) ---
 class BotonRol(discord.ui.Button):
@@ -130,7 +164,7 @@ class BotonRol(discord.ui.Button):
             label=datos["nombre"],
             emoji=datos["emoji"],
             style=discord.ButtonStyle.secondary,
-            custom_id=f"rol_{clave}"
+            custom_id=f"rol_{clave}",
         )
         self.rol_id = datos["rol_id"]
         self.nombre_juego = datos["nombre"]
@@ -159,13 +193,13 @@ async def on_ready():
     bot.add_view(VistaRolesPermanente())
     print(f"Conectado como {bot.user}")
 
-# --- 2. BUSCADOR Y ACCESOS RÁPIDOS DE FIVEM ---
+# --- 2. SISTEMA DE IP + BUSCADOR FIVEM ---
 class ModalBuscarFiveM(discord.ui.Modal, title="Buscador de FiveM"):
     busqueda = discord.ui.TextInput(
         label="Nombre del servidor",
         placeholder="Escribe el nombre (ej. Rolas, Drift, Carreras...)",
         min_length=2,
-        max_length=40
+        max_length=40,
     )
 
     def __init__(self, autor, mensaje_origen):
@@ -176,56 +210,79 @@ class ModalBuscarFiveM(discord.ui.Modal, title="Buscador de FiveM"):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer()
         termino = self.busqueda.value.strip()
-        resultados = await buscar_servidores_fivem(termino)
+        servidores = await buscar_servidores_fivem(termino)
 
-        if not resultados:
+        if not servidores:
             embed_vacio = discord.Embed(
-                description=f"❌ No me sale ningún servidor con **{termino}**, prueba con otra palabra.",
-                color=discord.Color.red()
+                title="🔍 Sin resultados",
+                description=f"No me sale ningún servidor con **{termino}**, prueba con otra palabra.",
+                color=discord.Color.red(),
             )
-            await self.mensaje_origen.edit(embed=embed_vacio, view=None)
-            await asyncio.sleep(8)
+            await self.mensaje_origen.edit(content=self.autor.mention, embed=embed_vacio, view=None)
+            await asyncio.sleep(10)
             try:
                 await self.mensaje_origen.delete()
             except Exception:
                 pass
             return
 
-        vista_res = VistaResultadosFiveM(self.autor, termino, resultados)
-        vista_res.mensaje = self.mensaje_origen
-        await self.mensaje_origen.edit(embed=vista_res.crear_embed(), view=vista_res)
+        vista_resultados = VistaResultadosFiveM(self.autor, termino, servidores, self.mensaje_origen)
+        embed_res = vista_resultados.construir_embed()
+        await self.mensaje_origen.edit(content=self.autor.mention, embed=embed_res, view=vista_resultados)
 
 class SelectResultadosFiveM(discord.ui.Select):
-    def __init__(self, vista_padre, items_pagina):
+    def __init__(self, vista_padre):
         self.vista_padre = vista_padre
+        filtrados = vista_padre.obtener_filtrados()
+        inicio = vista_padre.pagina * 5
+        chunk = filtrados[inicio:inicio + 5]
+
         opciones = []
-        for srv in items_pagina:
-            lleno = srv["max"] > 0 and srv["clients"] >= srv["max"]
-            icono = "🔴" if lleno else "🟢"
+        for srv in chunk:
+            lleno = srv["max"] > 0 and srv["jugadores"] >= srv["max"]
+            emoji_estado = "🔴" if lleno else "🟢"
+            desc = f"{srv['jugadores']}/{srv['max']} jugadores • ID: {srv['id']}"
             opciones.append(
                 discord.SelectOption(
                     label=srv["nombre"][:95],
-                    description=f"{icono} {srv['clients']}/{srv['max']} jugadores",
-                    value=srv["id"]
+                    description=desc[:95],
+                    emoji=emoji_estado,
+                    value=srv["id"],
                 )
             )
-        super().__init__(placeholder="Elige el servidor para sacar el connect...", options=opciones)
+
+        if not opciones:
+            opciones.append(
+                discord.SelectOption(
+                    label="Sin servidores con este filtro",
+                    description="Cambia el filtro de país abajo",
+                    emoji="⚠️",
+                    value="none",
+                )
+            )
+
+        super().__init__(placeholder="Elige un servidor de la lista...", options=opciones)
 
     async def callback(self, interaction: discord.Interaction):
         if interaction.user != self.vista_padre.autor:
-            await interaction.response.send_message("Este buscador no es tuyo, pon `ip` para abrir el tuyo.", ephemeral=True)
+            await interaction.response.send_message("Este buscador no es tuyo, pon `ip` en el chat.", ephemeral=True)
             return
 
-        codigo = self.values[0]
-        srv = next((s for s in self.vista_padre.filtrados if s["id"] == codigo), None)
-        nombre = srv["nombre"] if srv else codigo
-        jug, mx = await obtener_estado_servidor(codigo)
-        estado_txt = calcular_cola_aprox(jug, mx)
+        cfx_id = self.values[0]
+        if cfx_id == "none":
+            await interaction.response.defer()
+            return
+
+        srv = next((s for s in self.vista_padre.todos if s["id"] == cfx_id), None)
+        nombre = srv["nombre"] if srv else f"Servidor {cfx_id}"
+        lleno = srv and srv["max"] > 0 and srv["jugadores"] >= srv["max"]
+        emoji_estado = "🔴" if lleno else "🟢"
+        info_jug = f"{emoji_estado} **{srv['jugadores']}/{srv['max']}** jugadores" if srv else ""
 
         embed_final = discord.Embed(
             title=f"🎮 {nombre}",
-            description=f"📊 Estado: {estado_txt}\n\nToma {self.vista_padre.autor.mention}, pégalo en el **F8**:\n\n`connect {codigo}`",
-            color=discord.Color.green()
+            description=f"{info_jug}\n\nToma {self.vista_padre.autor.mention}, pégalo en el **F8**:\n\n`connect {cfx_id}`",
+            color=discord.Color.green(),
         )
         embed_final.set_footer(text="Se borra en 15s para no ensuciar.")
         await interaction.response.edit_message(content=self.vista_padre.autor.mention, embed=embed_final, view=None)
@@ -237,99 +294,106 @@ class SelectResultadosFiveM(discord.ui.Select):
             pass
 
 class VistaResultadosFiveM(discord.ui.View):
-    def __init__(self, autor, termino, todos):
-        super().__init__(timeout=45)
+    FILTROS = [
+        ("todos", "🌍 Todos"),
+        ("es", "🇪🇸 España"),
+        ("us", "🇺🇸 EEUU"),
+        ("latam", "🌎 Latam"),
+    ]
+
+    def __init__(self, autor, termino, todos, mensaje_origen):
+        super().__init__(timeout=60)
         self.autor = autor
         self.termino = termino
         self.todos = todos
-        self.filtros = ["Todos", "España", "EEUU", "Latinoamérica"]
-        self.idx_filtro = 0
+        self.mensaje_origen = mensaje_origen
         self.pagina = 0
-        self.por_pagina = 5
-        self.filtrados = []
+        self.idx_filtro = 0
         self.actualizar_componentes()
 
-    def aplicar_filtro(self):
-        f = self.filtros[self.idx_filtro]
-        if f == "Todos":
-            self.filtrados = self.todos
-        elif f == "España":
-            self.filtrados = [s for s in self.todos if "es" in s["locale"]]
-        elif f == "EEUU":
-            self.filtrados = [s for s in self.todos if "en-us" in s["locale"] or "us" in s["locale"]]
-        elif f == "Latinoamérica":
-            paises_lat = ("es-mx", "es-ar", "es-co", "es-cl", "es-pe", "es-ve", "es-419")
-            self.filtrados = [s for s in self.todos if any(p in s["locale"] for p in paises_lat)]
+    def obtener_filtrados(self):
+        clave = self.FILTROS[self.idx_filtro][0]
+        if clave == "todos":
+            return self.todos
+        if clave == "es":
+            return [s for s in self.todos if "es-es" in s["locale"] or s["locale"].endswith("-es")]
+        if clave == "us":
+            return [s for s in self.todos if "en-us" in s["locale"] or s["locale"].endswith("-us")]
+        if clave == "latam":
+            paises = ("-mx", "-ar", "-co", "-cl", "-pe", "-ve", "-uy", "-ec", "-do")
+            return [s for s in self.todos if any(p in s["locale"] for p in paises)]
+        return self.todos
 
-    def crear_embed(self):
-        total = len(self.filtrados)
-        max_pag = max(1, (total - 1) // self.por_pagina + 1)
-        f_actual = self.filtros[self.idx_filtro]
-        return discord.Embed(
-            title=f"🔍 Resultados para: {self.termino}",
-            description=f"Filtro: **{f_actual}** • Encontrados: **{total}** (Página {self.pagina + 1}/{max_pag})",
-            color=discord.Color.blurple()
+    def construir_embed(self):
+        filtrados = self.obtener_filtrados()
+        total_pags = max(1, (len(filtrados) + 4) // 5)
+        nombre_filtro = self.FILTROS[self.idx_filtro][1]
+        embed = discord.Embed(
+            title=f"🔍 Resultados para '{self.termino}'",
+            description=(
+                f"Encontrados: **{len(filtrados)}** servidores • Filtro: **{nombre_filtro}**\n"
+                f"Página **{self.pagina + 1}/{total_pags}** (ordenados de más a menos jugadores)"
+            ),
+            color=discord.Color.blurple(),
         )
+        return embed
 
     def actualizar_componentes(self):
         self.clear_items()
-        self.aplicar_filtro()
-        inicio = self.pagina * self.por_pagina
-        items_pagina = self.filtrados[inicio:inicio + self.por_pagina]
+        self.add_item(SelectResultadosFiveM(self))
 
-        if items_pagina:
-            self.add_item(SelectResultadosFiveM(self, items_pagina))
+        filtrados = self.obtener_filtrados()
+        total_pags = max(1, (len(filtrados) + 4) // 5)
 
-        btn_prev = discord.ui.Button(label="⬅️ Anterior", style=discord.ButtonStyle.secondary, disabled=(self.pagina == 0))
-        btn_prev.callback = self.ir_anterior
-        self.add_item(btn_prev)
+        btn_ant = discord.ui.Button(label="⬅️ Anterior", style=discord.ButtonStyle.secondary, disabled=(self.pagina <= 0))
+        btn_sig = discord.ui.Button(label="Siguiente ➡️", style=discord.ButtonStyle.secondary, disabled=(self.pagina >= total_pags - 1))
+        btn_pais = discord.ui.Button(label=f"País: {self.FILTROS[self.idx_filtro][1]}", style=discord.ButtonStyle.primary)
 
-        btn_pais = discord.ui.Button(label=f"🌍 País: {self.filtros[self.idx_filtro]}", style=discord.ButtonStyle.primary)
-        btn_pais.callback = self.cambiar_pais
+        async def cb_ant(interaction: discord.Interaction):
+            if interaction.user != self.autor:
+                await interaction.response.send_message("Este menú no es tuyo.", ephemeral=True)
+                return
+            self.pagina -= 1
+            self.actualizar_componentes()
+            await interaction.response.edit_message(embed=self.construir_embed(), view=self)
+
+        async def cb_sig(interaction: discord.Interaction):
+            if interaction.user != self.autor:
+                await interaction.response.send_message("Este menú no es tuyo.", ephemeral=True)
+                return
+            self.pagina += 1
+            self.actualizar_componentes()
+            await interaction.response.edit_message(embed=self.construir_embed(), view=self)
+
+        async def cb_pais(interaction: discord.Interaction):
+            if interaction.user != self.autor:
+                await interaction.response.send_message("Este menú no es tuyo.", ephemeral=True)
+                return
+            self.idx_filtro = (self.idx_filtro + 1) % len(self.FILTROS)
+            self.pagina = 0
+            self.actualizar_componentes()
+            await interaction.response.edit_message(embed=self.construir_embed(), view=self)
+
+        btn_ant.callback = cb_ant
+        btn_sig.callback = cb_sig
+        btn_pais.callback = cb_pais
+
+        self.add_item(btn_ant)
+        self.add_item(btn_sig)
         self.add_item(btn_pais)
-
-        hay_mas = (inicio + self.por_pagina) < len(self.filtrados)
-        btn_next = discord.ui.Button(label="Siguiente ➡️", style=discord.ButtonStyle.secondary, disabled=(not hay_mas))
-        btn_next.callback = self.ir_siguiente
-        self.add_item(btn_next)
-
-    async def ir_anterior(self, interaction: discord.Interaction):
-        if interaction.user != self.autor:
-            await interaction.response.send_message("Este menú no es tuyo.", ephemeral=True)
-            return
-        self.pagina = max(0, self.pagina - 1)
-        self.actualizar_componentes()
-        await interaction.response.edit_message(embed=self.crear_embed(), view=self)
-
-    async def ir_siguiente(self, interaction: discord.Interaction):
-        if interaction.user != self.autor:
-            await interaction.response.send_message("Este menú no es tuyo.", ephemeral=True)
-            return
-        self.pagina += 1
-        self.actualizar_componentes()
-        await interaction.response.edit_message(embed=self.crear_embed(), view=self)
-
-    async def cambiar_pais(self, interaction: discord.Interaction):
-        if interaction.user != self.autor:
-            await interaction.response.send_message("Este menú no es tuyo.", ephemeral=True)
-            return
-        self.idx_filtro = (self.idx_filtro + 1) % len(self.filtros)
-        self.pagina = 0
-        self.actualizar_componentes()
-        await interaction.response.edit_message(embed=self.crear_embed(), view=self)
 
     async def on_timeout(self):
         try:
-            await self.mensaje.delete()
+            await self.mensaje_origen.delete()
         except Exception:
             pass
 
-class MenuServidores(discord.ui.Select):
+class MenuServidoresRapidos(discord.ui.Select):
     def __init__(self, autor):
         self.autor = autor
         opciones = [
             discord.SelectOption(label="Oryzon RP", description="Acceso rápido • Oryzon RP", emoji="🌟", value="ory"),
-            discord.SelectOption(label="Check point", description="Acceso rápido • Check point", emoji="🚩", value="check")
+            discord.SelectOption(label="Check point", description="Acceso rápido • Check point (ver cola)", emoji="🚩", value="check"),
         ]
         super().__init__(placeholder="Accesos rápidos...", options=opciones)
 
@@ -339,25 +403,21 @@ class MenuServidores(discord.ui.Select):
             return
 
         await interaction.response.defer()
-        if self.values[0] == "ory":
-            nombre = "Oryzon RP"
-            codigo = "ovj48byi"
-            comando = "`connect ovj48byi.filter.evo-shield.com`"
-        else:
-            nombre = "Check point"
-            codigo = "8gdxovsw"
-            comando = "`connect 8gdxovsw.filter.evo-filter.com`"
+        srv = SERVIDORES_RAPIDOS[self.values[0]]
+        jugadores, max_jug = await consultar_servidor_cfx(srv["cfx"])
 
-        jug, mx = await obtener_estado_servidor(codigo)
-        estado_txt = calcular_cola_aprox(jug, mx)
+        linea_estado = ""
+        if jugadores is not None and max_jug:
+            estado_txt = estimar_cola(jugadores, max_jug, srv["tiene_cola_alta"])
+            linea_estado = f"📊 Estado: {estado_txt}\n\n"
 
         embed_ip = discord.Embed(
-            title=f"🎮 {nombre}",
-            description=f"📊 Estado: {estado_txt}\n\nToma {self.autor.mention}, pégalo en el **F8**:\n\n{comando}",
-            color=discord.Color.green()
+            title=f"🎮 {srv['nombre']}",
+            description=f"{linea_estado}Toma {self.autor.mention}, pégalo en el **F8**:\n\n`{srv['connect']}`",
+            color=discord.Color.green(),
         )
         embed_ip.set_footer(text="Se borra en 15s para no ensuciar.")
-        await interaction.edit_original_response(content=self.autor.mention, embed=embed_ip, view=None)
+        await interaction.message.edit(content=self.autor.mention, embed=embed_ip, view=None)
 
         await asyncio.sleep(15)
         try:
@@ -365,25 +425,28 @@ class MenuServidores(discord.ui.Select):
         except Exception:
             pass
 
-class VistaIP(discord.ui.View):
+class VistaIPInicio(discord.ui.View):
     def __init__(self, autor):
         super().__init__(timeout=30)
         self.autor = autor
-        self.add_item(MenuServidores(autor))
+        self.mensaje = None
+        self.add_item(MenuServidoresRapidos(autor))
 
         btn_buscar = discord.ui.Button(label="🔍 Buscar en FiveM", style=discord.ButtonStyle.success)
-        btn_buscar.callback = self.abrir_buscador
-        self.add_item(btn_buscar)
 
-    async def abrir_buscador(self, interaction: discord.Interaction):
-        if interaction.user != self.autor:
-            await interaction.response.send_message("Pon `ip` en el chat para abrir tu buscador.", ephemeral=True)
-            return
-        await interaction.response.send_modal(ModalBuscarFiveM(self.autor, interaction.message))
+        async def cb_buscar(interaction: discord.Interaction):
+            if interaction.user != self.autor:
+                await interaction.response.send_message("Este menú no es tuyo, pon `ip` en el chat.", ephemeral=True)
+                return
+            await interaction.response.send_modal(ModalBuscarFiveM(self.autor, interaction.message))
+
+        btn_buscar.callback = cb_buscar
+        self.add_item(btn_buscar)
 
     async def on_timeout(self):
         try:
-            await self.mensaje.delete()
+            if self.mensaje:
+                await self.mensaje.delete()
         except Exception:
             pass
 
@@ -411,7 +474,7 @@ class MenuJuegos(discord.ui.Select):
             f"Illo {mencion_rol}, {self.autor.mention} está buscando gente para darle caña. Meteos a la cueva.",
             f"Eeeh {mencion_rol}, dice {self.autor.mention} que si os hacéis unas partidas o qué.",
             f"Atentos {mencion_rol}, {self.autor.mention} ya está listo. Id entrando a llamada que empezamos.",
-            f"Venga {mencion_rol}, {self.autor.mention} está esperando gente. No os hagáis los locos."
+            f"Venga {mencion_rol}, {self.autor.mention} está esperando gente. No os hagáis los locos.",
         ]
 
         await interaction.message.delete()
@@ -426,11 +489,13 @@ class MenuJuegos(discord.ui.Select):
 class VistaJuegos(discord.ui.View):
     def __init__(self, autor):
         super().__init__(timeout=25)
+        self.mensaje = None
         self.add_item(MenuJuegos(autor))
 
     async def on_timeout(self):
         try:
-            await self.mensaje.delete()
+            if self.mensaje:
+                await self.mensaje.delete()
         except Exception:
             pass
 
@@ -443,7 +508,7 @@ async def on_voice_state_update(member, before, after):
         categoria = after.channel.category
         nuevo_canal = await member.guild.create_voice_channel(
             name=f"🔊 Cueva de {member.display_name}",
-            category=categoria
+            category=categoria,
         )
         canales_temporales.append(nuevo_canal.id)
         await member.move_to(nuevo_canal)
@@ -461,27 +526,22 @@ async def on_message(message):
 
     texto = message.content.lower().strip()
 
-    # COMANDO ADMIN: !panelroles
+    # COMANDO ADMIN: !panelroles (Solo roles y cómo usar jugar)
     if texto == "!panelroles" and message.author.guild_permissions.administrator:
         try:
             await message.delete()
         except Exception:
             pass
         embed_roles = discord.Embed(
-            title="🎮 ROLES DE JUEGOS Y GUÍA",
+            title="🎮 ROLES DE JUEGOS",
             description=(
-                "Pulsa los botones de abajo para **ponerte o quitarte** los roles de los juegos a los que sueles darle.
-"
-                "*(Si ya tenías el rol puesto de antes, no te preocupes que no se borra).*
-
-"
-                "**📌 ¿Cómo funciona?**
-"
-                "• **Ponerte roles:** Toca los botones de abajo según los juegos que tengas.
-"
-                "• **`jugar`:** Escríbelo en cualquier chat, elige el juego en el menú y el bot avisará directamente en su canal mencionando a los que tengan ese rol."
+                "Pulsa los botones de abajo para **ponerte o quitarte** los roles de los juegos a los que sueles darle.\n"
+                "*(Si ya tenías el rol puesto de antes, no te preocupes que no se borra).*\n\n"
+                "**📌 ¿Cómo funciona?**\n"
+                "• Dale a los botones de tus juegos favoritos para recibir aviso cuando alguien quiera jugar.\n"
+                "• Escribe **`jugar`** en cualquier chat, elige el juego en el menú y el bot avisará automáticamente en su canal a todos los que tengan ese rol."
             ),
-            color=discord.Color.purple()
+            color=discord.Color.purple(),
         )
         embed_roles.set_footer(text="CHARLETA⭐ • Selecciona tus juegos abajo")
         await message.channel.send(embed=embed_roles, view=VistaRolesPermanente())
@@ -502,8 +562,12 @@ async def on_message(message):
             await message.delete()
         except Exception:
             pass
-        embed = discord.Embed(description=f"Dime {message.author.mention}, elige acceso rápido o busca un servidor:", color=discord.Color.blurple())
-        vista = VistaIP(message.author)
+        embed = discord.Embed(
+            title="🖥️ Conexión a FiveM",
+            description=f"Dime {message.author.mention}, elige un acceso rápido o busca cualquier servidor:",
+            color=discord.Color.blurple(),
+        )
+        vista = VistaIPInicio(message.author)
         msg = await message.channel.send(content=message.author.mention, embed=embed, view=vista)
         vista.mensaje = msg
 
@@ -513,7 +577,10 @@ async def on_message(message):
             await message.delete()
         except Exception:
             pass
-        embed = discord.Embed(description=f"{message.author.mention}, elige el juego para pegar el toque a la gente:", color=discord.Color.orange())
+        embed = discord.Embed(
+            description=f"{message.author.mention}, elige el juego para pegar el toque a la gente:",
+            color=discord.Color.orange(),
+        )
         vista = VistaJuegos(message.author)
         msg = await message.channel.send(content=message.author.mention, embed=embed, view=vista)
         vista.mensaje = msg
