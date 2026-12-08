@@ -51,36 +51,37 @@ JUEGOS = {
 }
 
 # --- INICIO DATOS SERVIDORES ---
+CANAL_REINICIOS_ID = None
 SERVIDORES_FIVEM = {
     "Oryzon RP": {
         "codigo": "ovj48byi",
         "connect": "connect https://evo-shield.com",
         "reinicios": ["08:00", "20:00"],
-        "logo": "https://cdn.discordapp.com/attachments/1473438583279976540/1579817101764460574/image0.jpg?ex=6b1936d4&is=6b17e554&hm=52ff3d5d84a5be643637ede60068a312faa2f19ca88bbee292d1fce9ebf78c28&",
-        "discord_canal": "https://discord.com/channels/1011690430477369374/1447099346502946999",
+        "logo": "https://discordapp.com&",
+        "discord_canal": "https://discord.com",
         "color": 0xFFFFFF
     },
     "Check point": {
         "codigo": "8gdxovsw",
         "connect": "connect https://evo-filter.com",
-        "reinicios": ["05:00", "13:32", "15:00", "20:00"],
-        "logo": "https://cdn.discordapp.com/attachments/1473438583279976540/1579816858167681114/image0.jpg?ex=6b19369a&is=6b17e51a&hm=9df6979350cbbf2a4d930921e1f675f58396de4db3fbf654f2493d655eae0082&",
-        "discord_canal": "https://discord.com/channels/1101257031664549991/1383569531275837591",
+        "reinicios": ["05:00", "13:52", "15:00", "20:00"],
+        "logo": "https://discordapp.com&",
+        "discord_canal": "https://discord.com",
         "color": 0x9B30FF
     },
     "Origen LS": {
         "codigo": "krkbr6",
         "connect": "connect krkbr6",
         "reinicios": ["08:00"],
-        "logo": "https://cdn.discordapp.com/attachments/1473438583279976540/1579817597661356082/origen-icon-1024.png?ex=6b19374a&is=6b17e5ca&hm=e651d972afa1c36e192f31713b4a203e30f5f696731d5d53bf6ded9cf19a2525&",
-        "discord_canal": "https://discord.com/channels/718506945031700591/1285820107020439612",
+        "logo": "https://discordapp.com&",
+        "discord_canal": "https://discord.com",
         "color": 0xE91E63
     }
 }
 # --- FIN DATOS SERVIDORES ---
 
 # ==========================================
-# UTILIDADES
+# UTILIDADES Y CÁLCULO DE HORARIOS
 # ==========================================
 SMALL_CAPS_MAP = str.maketrans(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ ",
@@ -90,11 +91,7 @@ SMALL_CAPS_MAP = str.maketrans(
 def a_letra_guapa(texto: str) -> str:
     return texto.translate(SMALL_CAPS_MAP)
 
-def es_canal_reinicios(nombre_canal: str) -> bool:
-    n = nombre_canal.lower()
-    return "reinicios" in n or "ʀᴇɪɴɪᴄɪᴏꜱ" in nombre_canal
-
-def proximo_reinicio_str(horas: list, ahora_dt: datetime) -> str:
+def obtener_proximo_reinicio_str(horas: list, ahora_dt: datetime) -> str:
     if not horas:
         return "Sin horarios configurados"
     mejor_diff = None
@@ -110,27 +107,38 @@ def proximo_reinicio_str(horas: list, ahora_dt: datetime) -> str:
             mejor_hora = h_str
     total_mins = int(mejor_diff.total_seconds() // 60)
     h_rest, m_rest = divmod(total_mins, 60)
-    return f"A las **{mejor_hora}** (faltan **{h_rest}h {m_rest}m**)"
+    return f"**{mejor_hora}** (faltan **{h_rest}h {m_rest}m**)"
 
 def construir_botones_servidor(datos: dict) -> discord.ui.View:
     view = discord.ui.View()
     view.add_item(discord.ui.Button(
         label="🎮 Conectar directo a FiveM",
         style=discord.ButtonStyle.success,
-        url=f"https://cfx.re/join/{datos['codigo']}"
+        url=f"https://cfx.re{datos['codigo']}"
     ))
     if datos.get("discord_canal"):
         view.add_item(discord.ui.Button(
-            label="💬 Canal estado Discord",
+            label="💬 Canal oficial Discord",
             style=discord.ButtonStyle.link,
             url=datos["discord_canal"]
         ))
     view.add_item(discord.ui.Button(
         label="📊 Ver jugadores en FiveM",
         style=discord.ButtonStyle.link,
-        url=f"https://servers.fivem.net/servers/detail/{datos['codigo']}"
+        url=f"https://fivem.net{datos['codigo']}"
     ))
     return view
+
+def buscar_canal_reinicios(guild: discord.Guild):
+    if CANAL_REINICIOS_ID:
+        ch = guild.get_channel(CANAL_REINICIOS_ID)
+        if ch:
+            return ch
+    for ch in guild.text_channels:
+        nombre_low = ch.name.lower()
+        if "reinicios" in nombre_low or "ʀᴇɪɴɪᴄɪᴏꜱ" in ch.name:
+            return ch
+    return None
 
 # ==========================================
 # INICIALIZACIÓN DEL BOT
@@ -142,15 +150,12 @@ intents.voice_states = True
 
 bot = commands.Bot(command_prefix="!", intents=intents, help_command=None)
 
-# Control de tiempos de espera para 'jugar'
 cooldown_usuario = {}
 historial_avisos_juego = {}
 bloqueo_juego_hasta = {}
 
-# Control de reinicios
-canal_reinicios_fijo_id = None
 avisos_enviados_hoy = set()
-reinicios_en_curso = {}
+servidores_reiniciando = {}
 lotes_reinicio_pendientes = {}
 
 # ==========================================
@@ -190,7 +195,7 @@ class PanelRolesView(discord.ui.View):
 class SelectServidorIP(discord.ui.Select):
     def __init__(self):
         opciones = [
-            discord.SelectOption(label=nombre, description=f"Ver conexión y estado de {nombre}", emoji="🎮")
+            discord.SelectOption(label=nombre, description=f"Conectar y ver info de {nombre}", emoji="🎮")
             for nombre in SERVIDORES_FIVEM.keys()
         ]
         super().__init__(placeholder="Elige un servidor destacado...", options=opciones)
@@ -202,9 +207,9 @@ class SelectServidorIP(discord.ui.Select):
             return await interaction.response.send_message("Servidor no encontrado.", ephemeral=True)
 
         ahora_dt = datetime.now(TZ_MADRID)
-        prox_txt = proximo_reinicio_str(datos.get("reinicios", []), ahora_dt)
+        prox_txt = obtener_proximo_reinicio_str(datos.get("reinicios", []), ahora_dt)
         aviso_dc = (
-            f"⚠️ *Confirmad en el [canal oficial de Discord de {nombre}]({datos['discord_canal']}) que está abierto por si hay mantenimiento o incidencia.*"
+            f"⚠️ *Confirmad en el [canal oficial de Discord de {nombre}]({datos['discord_canal']}) que ya está abierto por si hay mantenimiento o incidencia.*"
             if datos.get("discord_canal")
             else "⚠️ *Confirmad en su Discord oficial si está abierto o en mantenimiento.*"
         )
@@ -212,10 +217,9 @@ class SelectServidorIP(discord.ui.Select):
         embed = discord.Embed(
             title=f"🚓 {nombre}",
             description=(
-            f"**Comando F8:**\n```{datos['connect']}```\n"
-            f"**Próximo reinicio:** {prox_txt}\n\n"
-            f"{aviso_dc}"
-
+                f"**Comando F8:**\n```{datos['connect']}```\n"
+                f"**Próximo reinicio:** {prox_txt}\n\n"
+                f"{aviso_dc}"
             ),
             color=datos.get("color", 0x00A8FF)
         )
@@ -241,7 +245,6 @@ class VistaIP(discord.ui.View):
             style=discord.ButtonStyle.link,
             url="https://fivem.net"
         ))
-
 # ==========================================
 # MENÚ PARA 'JUGAR'
 # ==========================================
@@ -415,137 +418,39 @@ class VistaControlCueva(discord.ui.View):
 async def vigilar_reinicios():
     ahora_dt = datetime.now(TZ_MADRID)
     fecha_str = ahora_dt.strftime("%d/%m/%Y")
-    hora_actual_str = ahora_dt.strftime("%H:%M")
+    hora_ahora_str = ahora_dt.strftime("%H:%M")
     avisos_minutos = [30, 15, 5, 4, 3, 2, 1]
 
     canal_reinicios = None
-    if canal_reinicios_fijo_id:
-        canal_reinicios = bot.get_channel(canal_reinicios_fijo_id)
-    if not canal_reinicios:
-        for guild in bot.guilds:
-            for ch in guild.text_channels:
-                if es_canal_reinicios(ch.name):
-                    canal_reinicios = ch
-                    break
-            if canal_reinicios:
-                break
+    for guild in bot.guilds:
+        canal_reinicios = buscar_canal_reinicios(guild)
+        if canal_reinicios:
+            break
 
     if not canal_reinicios:
         return
 
-    # 1. Comprobar cuenta atrás y hora exacta de reinicio
     for nombre_sv, datos in SERVIDORES_FIVEM.items():
         for h_str in datos.get("reinicios", []):
             try:
                 hh, mm = map(int, h_str.split(":"))
                 objetivo_dt = ahora_dt.replace(hour=hh, minute=mm, second=0, microsecond=0)
 
-                # Avisos previos (30m, 15m, 5m, 4m, 3m, 2m, 1m)
                 for m_aviso in avisos_minutos:
-                    dt_aviso = objetivo_dt - timedelta(minutes=m_aviso)
-                    if dt_aviso.strftime("%H:%M") == hora_actual_str:
+                    aviso_dt = objetivo_dt - timedelta(minutes=m_aviso)
+                    if aviso_dt.strftime("%H:%M") == hora_ahora_str:
                         clave = (fecha_str, h_str, m_aviso, nombre_sv)
                         if clave not in avisos_enviados_hoy:
                             avisos_enviados_hoy.add(clave)
                             embed = discord.Embed(
                                 title=f"⏰ ¡Aviso de reinicio en {m_aviso} min! ({h_str})",
                                 description=(
-                                    f"🔸 **{nombre_sv}** se va a reiniciar en **{m_aviso} minuto{'s' if m_aviso > 1 else ''}**.
-
-"
+                                    f"🔸 **{nombre_sv}** se va a reiniciar en **{m_aviso} minuto{'s' if m_aviso > 1 else ''}**.\n\n"
                                     f"*Id guardando coches, cerrando roles y preparándoos.*"
                                 ),
                                 color=datos.get("color", 0xFF9900),
                                 timestamp=ahora_dt
                             )
-                            if datos.get("logo"):
-                                embed.set_thumbnail(url=datos["logo"])
-                            embed.set_footer(text="Hora española (Europe/Madrid) • CharletaBot")
-                            await canal_reinicios.send(embed=embed)
-
-                # Hora exacta del reinicio (0m)
-                if objetivo_dt.strftime("%H:%M") == hora_actual_str:
-                    clave_zero = (fecha_str, h_str, 0, nombre_sv)
-                    if clave_zero not in avisos_enviados_hoy:
-                        avisos_enviados_hoy.add(clave_zero)
-                        embed_now = discord.Embed(
-                            title=f"🔄 ¡{nombre_sv} se está reiniciando ahora mismo! ({h_str})",
-                            description="El servidor está en proceso de reinicio. En unos 3 minutos os avisaré por aquí para entrar.",
-                            color=0xE74C3C,
-                            timestamp=ahora_dt
-                        )
-                        if datos.get("logo"):
-                            embed_now.set_thumbnail(url=datos["logo"])
-                        embed_now.set_footer(text="Hora española (Europe/Madrid) • CharletaBot")
-                        await canal_reinicios.send(embed=embed_now)
-
-                        lote_id = f"{fecha_str}_{h_str}"
-                        lotes_reinicio_pendientes.setdefault(lote_id, set()).add(nombre_sv)
-                        reinicios_en_curso[f"{lote_id}_{nombre_sv}"] = {
-                            "servidor": nombre_sv,
-                            "hora_objetivo": h_str,
-                            "fecha": fecha_str,
-                            "lote_id": lote_id,
-                            "inicio_ts": time.time()
-                        }
-            except Exception:
-                continue
-
-    # 2. A los 3 minutos (180s) avisar de fin de reinicio + link Discord + banner separador
-    for key_reg, reg in list(reinicios_en_curso.items()):
-        if time.time() - reg["inicio_ts"] < 180:
-            continue
-
-        del reinicios_en_curso[key_reg]
-        nombre_sv = reg["servidor"]
-        lote_id = reg["lote_id"]
-        datos = SERVIDORES_FIVEM.get(nombre_sv, {})
-
-        aviso_dc = (
-            f"⚠️ *Confirmad en el [canal oficial de Discord de {nombre_sv}]({datos['discord_canal']}) que ya está abierto por si hubiera algún mantenimiento o incidencia técnica.*"
-            if datos.get("discord_canal")
-            else f"⚠️ *Confirmad en el Discord oficial de {nombre_sv} si ya está abierto o hay mantenimiento.*"
-        )
-
-        embed_on = discord.Embed(
-            title=f"🟢 ¡Reinicio finalizado en {nombre_sv}! ({reg['hora_objetivo']})",
-            description=(
-                f"Ya debería estar levantado y listo para entrar:
-"
-                f"```{datos.get('connect', '')}```
-"
-                f"{aviso_dc}"
-            ),
-            color=0x2ECC71,
-            timestamp=ahora_dt
-        )
-        if datos.get("logo"):
-            embed_on.set_thumbnail(url=datos["logo"])
-        embed_on.set_footer(text="¡Para dentro! • CharletaBot")
-
-        await canal_reinicios.send(embed=embed_on, view=construir_botones_servidor(datos))
-
-        pendientes = lotes_reinicio_pendientes.get(lote_id, set())
-        pendientes.discard(nombre_sv)
-        if not pendientes and lote_id in lotes_reinicio_pendientes:
-            del lotes_reinicio_pendientes[lote_id]
-            hora_fin_str = ahora_dt.strftime("%H:%M")
-            embed_sep = discord.Embed(
-                description=(
-                    f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-"
-                    f"✅ **REINICIOS COMPLETADOS — {fecha_str} a las {hora_fin_str}**
-"
-                    f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-                ),
-                color=0x2B2D31
-            )
-            await canal_reinicios.send(embed=embed_sep)
-
-@vigilar_reinicios.before_loop
-async def before_vigilar():
-    await bot.wait_until_ready()
-
 # ==========================================
 # EVENTOS DEL BOT
 # ==========================================
@@ -571,10 +476,7 @@ async def on_voice_state_update(member: discord.Member, before: discord.VoiceSta
         await member.move_to(nueva_sala)
         embed_cueva = discord.Embed(
             title=f"🔊 Cueva de {member.display_name}",
-            description="Usa estos botones para controlar tu sala privada:
-• **🔒 Cerrar / Abrir:** Bloquea o abre el acceso.
-• **👥 Cambiar límite:** Ajusta cuánta gente cabe.
-• **👢 Expulsar:** Saca a alguien de tu sala.",
+            description="Usa estos botones para controlar tu sala privada:\n• **🔒 Cerrar / Abrir:** Bloquea o abre el acceso.\n• **👥 Cambiar límite:** Ajusta cuánta gente cabe.\n• **👢 Expulsar:** Saca a alguien de tu sala.",
             color=0x00A8FF
         )
         await nueva_sala.send(content=member.mention, embed=embed_cueva, view=VistaControlCueva(nueva_sala, member.id))
@@ -599,7 +501,7 @@ async def on_message(message: discord.Message):
             pass
         embed = discord.Embed(
             title="🚓 Servidores Destacados de FiveM",
-            description="Elige un servidor en el desplegable para ver su `connect`, entrar directo o abrir su canal oficial:",
+            description="Elige un servidor en el desplegable para copiar su `connect`, entrar directo o abrir su canal oficial de Discord:",
             color=0x00A8FF
         )
         return await message.channel.send(embed=embed, view=VistaIP())
@@ -616,7 +518,7 @@ async def on_message(message: discord.Message):
         )
         return await message.channel.send(embed=embed, view=VistaJugar(message.author))
 
-    if contenido in ["servidores", "estado"]:
+    if contenido in ("servidores", "estado"):
         return await cmd_servidores(await bot.get_context(message))
 
     if contenido == "reinicios":
@@ -635,33 +537,27 @@ async def cmd_servidores(ctx: commands.Context):
         pass
     ahora_dt = datetime.now(TZ_MADRID)
     embed = discord.Embed(
-        title="🚓 Servidores Destacados — Info y Horarios",
-        description="Aquí tienes los comandos F8, próximos reinicios y enlaces oficiales de estado:",
+        title="🚓 Servidores Destacados de FiveM",
+        description="Resumen rápido de conexión, reinicios y canales oficiales:",
         color=0x00A8FF,
         timestamp=ahora_dt
     )
     for nombre_sv, datos in SERVIDORES_FIVEM.items():
-        prox = proximo_reinicio_str(datos.get("reinicios", []), ahora_dt)
-        dc_link = f"[Canal de estado en Discord]({datos['discord_canal']})" if datos.get("discord_canal") else "Sin enlace Discord"
-        fivem_link = f"[Ficha FiveM](https://servers.fivem.net/servers/detail/{datos['codigo']})"
+        prox_txt = obtener_proximo_reinicio_str(datos.get("reinicios", []), ahora_dt)
+        dc_link = f"[Canal Discord]({datos['discord_canal']}) • " if datos.get("discord_canal") else ""
+        fivem_link = f"[Ficha FiveM](https://fivem.net{datos['codigo']})"
         embed.add_field(
             name=f"🔹 {nombre_sv}",
             value=(
-                f"**F8:** `{datos['connect']}`
-"
-                f"**Próximo reinicio:** {prox}
-"
-                f"**Comprobar estado:** {dc_link} • {fivem_link}"
+                f"**F8:** `{datos['connect']}`\n"
+                f"**Próximo reinicio:** {prox_txt}\n"
+                f"**Enlaces:** {dc_link}{fivem_link}"
             ),
             inline=False
         )
-    embed.set_footer(text="Se borra automáticamente en 25 segundos")
+    embed.set_footer(text="Usa 'ip' para el botón de conexión directa • Se borra en 25s")
     msg = await ctx.send(embed=embed)
-    await asyncio.sleep(25)
-    try:
-        await msg.delete()
-    except Exception:
-        pass
+    await borrar_tras_tiempo(msg, 25)
 
 @bot.command(name="reinicios")
 async def cmd_reinicios(ctx: commands.Context):
@@ -678,33 +574,28 @@ async def cmd_reinicios(ctx: commands.Context):
     )
     for nombre_sv, datos in SERVIDORES_FIVEM.items():
         horas = datos.get("reinicios", [])
-        prox = proximo_reinicio_str(horas, ahora_dt)
-        horas_txt = ", ".join(horas) if horas else "Ninguno"
+        prox_txt = obtener_proximo_reinicio_str(horas, ahora_dt)
+        horarios_str = ", ".join(horas) if horas else "Ninguno"
         embed.add_field(
             name=f"🔹 {nombre_sv}",
-            value=f"{prox}
-*Horarios fijos: {horas_txt}*",
+            value=f"Próximo a las {prox_txt}\n*Horarios fijos: {horarios_str}*",
             inline=False
         )
 
     embed.set_footer(text="Este mensaje se borra solo en 15 segundos")
     msg = await ctx.send(embed=embed)
-    await asyncio.sleep(15)
-    try:
-        await msg.delete()
-    except Exception:
-        pass
+    await borrar_tras_tiempo(msg, 15)
 
 @bot.command(name="canalreinicios")
 @commands.has_permissions(administrator=True)
 async def cmd_canalreinicios(ctx: commands.Context):
-    global canal_reinicios_fijo_id
+    global CANAL_REINICIOS_ID
     try:
         await ctx.message.delete()
     except Exception:
         pass
-    canal_reinicios_fijo_id = ctx.channel.id
-    aviso = await ctx.send(f"✅ Este canal ({ctx.channel.mention}) queda fijado para recibir todos los avisos de reinicios.")
+    CANAL_REINICIOS_ID = ctx.channel.id
+    aviso = await ctx.send(f"✅ Canal {ctx.channel.mention} fijado para los avisos automáticos de reinicios.")
     await borrar_tras_tiempo(aviso, 6)
 
 @bot.command(name="panelroles")
@@ -717,13 +608,9 @@ async def cmd_panelroles(ctx: commands.Context):
     embed = discord.Embed(
         title="🎮 Elige tus juegos para recibir avisos",
         description=(
-            "Pulsa en los botones de abajo para ponerte o quitarte el rol de cada juego.
-
-"
-            "**¿Cómo buscar gente para jugar?**
-"
-            "• Escribe **`jugar`** en cualquier chat normal y elige el juego en el menú.
-"
+            "Pulsa en los botones de abajo para ponerte o quitarte el rol de cada juego.\n\n"
+            "**¿Cómo buscar gente para jugar?**\n"
+            "• Escribe **`jugar`** en cualquier chat normal y elige el juego en el menú.\n"
             "• El bot avisará automáticamente a toda la gente que tenga ese rol en su canal."
         ),
         color=0x5865F2
@@ -749,12 +636,9 @@ async def cmd_guiafivem(ctx: commands.Context):
     embed = discord.Embed(
         title="🚓 Todo sobre nuestros servidores de FiveM",
         description=(
-            "• Escribe **`ip`** en el chat para ver nuestros servidores destacados, copiar el `connect` para el F8 o entrar directo con el botón verde.
-"
-            "• Escribe **`!servidores`** para ver todos los servidores, sus horarios y los enlaces a sus canales oficiales de Discord.
-"
-            "• Escribe **`!reinicios`** para saber exactamente cuánto falta para el próximo reinicio.
-"
+            "• Escribe **`ip`** en el chat para ver nuestros servidores destacados, copiar el `connect` para el F8, entrar directo con el botón verde o abrir su canal oficial de Discord.\n"
+            "• Escribe **`!servidores`** para ver el resumen rápido de todos los servers y sus horarios.\n"
+            "• Escribe **`!reinicios`** para saber exactamente cuánto falta para el próximo reinicio.\n"
             "• *(Admins)* Podéis meter o quitar servidores de la lista con **`/ip añadir`** y **`/ip quitar`**."
         ),
         color=0x00A8FF
@@ -771,20 +655,17 @@ async def cmd_guiavoz(ctx: commands.Context):
     embed = discord.Embed(
         title="🔊 Crea tu propia sala de voz al instante",
         description=(
-            "• Entra al canal **➕ Crear Cueva** y el bot te montará una sala privada con tu nombre al momento.
-"
-            "• Abre el chat de texto de tu propia cueva y tendrás un panel con botones para **🔒 cerrar o abrir** la sala, **👥 poner límite de gente** o **👢 echar a alguien** si hace falta.
-"
+            "• Entra al canal **➕ Crear Cueva** y el bot te montará una sala privada con tu nombre al momento.\n"
+            "• Abre el chat de texto de tu propia cueva y tendrás un panel con botones para **🔒 cerrar o abrir** la sala, **👥 poner límite de gente** o **👢 echar a alguien** si hace falta.\n"
             "• Cuando salgáis todos, la sala se borra sola."
         ),
         color=0x9B59B6
     )
     await ctx.send(embed=embed)
-
 @bot.command(name="montarguias")
 @commands.has_permissions(administrator=True)
 async def cmd_montarguias(ctx: commands.Context):
-    global canal_reinicios_fijo_id
+    global CANAL_REINICIOS_ID
     try:
         await ctx.message.delete()
     except Exception:
@@ -801,13 +682,9 @@ async def cmd_montarguias(ctx: commands.Context):
         ("📖・" + a_letra_guapa("guia-juegos"), discord.Embed(
             title="🎮 ¿Cómo buscar gente para echar unas partidas?",
             description=(
-                f"1. Pásate por <#{CANAL_RANGOS_ID}> y ponte los roles de los juegos a los que sueles darle.
-"
-                "2. Escribe **`jugar`** en cualquier chat normal y elige el juego en el menú.
-"
-                "3. El bot avisará automáticamente a toda la gente que tenga ese rol en su canal correspondiente.
-
-"
+                f"1. Pásate por <#{CANAL_RANGOS_ID}> y ponte los roles de los juegos a los que sueles darle.\n"
+                "2. Escribe **`jugar`** en cualquier chat normal y elige el juego en el menú.\n"
+                "3. El bot avisará automáticamente a toda la gente que tenga ese rol en su canal correspondiente.\n\n"
                 "*(Para no saturar el server, si se mandan 2 avisos seguidos de un mismo juego, el botón descansa 10 minutillos).*"
             ),
             color=0x2ECC71
@@ -815,12 +692,9 @@ async def cmd_montarguias(ctx: commands.Context):
         ("🚓・" + a_letra_guapa("guia-fivem"), discord.Embed(
             title="🚓 Todo sobre nuestros servidores de FiveM",
             description=(
-                "• Escribe **`ip`** en el chat para ver nuestros servidores destacados, copiar el `connect` para el F8 o entrar directo con el botón verde.
-"
-                "• Escribe **`!servidores`** para ver todos los servidores, sus horarios y sus canales oficiales de estado.
-"
-                "• Escribe **`!reinicios`** para saber exactamente cuánto falta para el próximo reinicio.
-"
+                "• Escribe **`ip`** en el chat para ver nuestros servidores destacados, copiar el `connect` para el F8, entrar directo o ir a su Discord oficial.\n"
+                "• Escribe **`!servidores`** para ver todos los servers y sus horarios de un vistazo.\n"
+                "• Escribe **`!reinicios`** para saber exactamente cuánto falta para el próximo reinicio.\n"
                 "• *(Admins)* Podéis meter o quitar servidores de la lista con **`/ip añadir`** y **`/ip quitar`**."
             ),
             color=0x00A8FF
@@ -828,17 +702,15 @@ async def cmd_montarguias(ctx: commands.Context):
         ("🔊・" + a_letra_guapa("guia-voz"), discord.Embed(
             title="🔊 Crea tu propia sala de voz al instante",
             description=(
-                "• Entra al canal **➕ Crear Cueva** y el bot te montará una sala privada con tu nombre al momento.
-"
-                "• Abre el chat de texto de tu propia cueva y tendrás un panel con botones para **🔒 cerrar o abrir** la sala, **👥 poner límite de gente** o **👢 echar a alguien** si hace falta.
-"
+                "• Entra al canal **➕ Crear Cueva** y el bot te montará una sala privada con tu nombre al momento.\n"
+                "• Abre el chat de texto de tu propia cueva y tendrás un panel con botones para **🔒 cerrar o abrir** la sala, **👥 poner límite de gente** o **👢 echar a alguien** si hace falta.\n"
                 "• Cuando salgáis todos, la sala se borra sola."
             ),
             color=0x9B59B6
         )),
         ("⏰・" + a_letra_guapa("reinicios-fivem"), discord.Embed(
             title="⏰ Canal automático de reinicios FiveM",
-            description="Aquí llegarán avisos automáticos a los **30m, 15m, 5m, 4m, 3m, 2m y 1m** antes de cada reinicio, el aviso cuando finalice y el enlace directo al Discord oficial de cada servidor.",
+            description="Aquí llegarán avisos automáticos a los **30m, 15m, 5m, 4m, 3m, 2m y 1m** antes de cada reinicio, además del aviso de finalización con enlace directo al canal de estado de cada servidor.",
             color=0xFF9900
         ))
     ]
@@ -850,13 +722,13 @@ async def cmd_montarguias(ctx: commands.Context):
             nuevo = await ctx.guild.create_text_channel(name=nombre_canal, category=categoria, overwrites=overwrites)
             await nuevo.send(embed=emb)
             creados.append(nuevo.mention)
-            if es_canal_reinicios(nombre_canal):
-                canal_reinicios_fijo_id = nuevo.id
+            if "reinicios" in nombre_canal.lower() or "ʀᴇɪɴɪᴄɪᴏꜱ" in nombre_canal:
+                CANAL_REINICIOS_ID = nuevo.id
         else:
-            if es_canal_reinicios(nombre_canal):
-                canal_reinicios_fijo_id = existentes[nombre_canal].id
+            if "reinicios" in nombre_canal.lower() or "ʀᴇɪɴɪᴄɪᴏꜱ" in nombre_canal:
+                CANAL_REINICIOS_ID = existentes[nombre_canal].id
 
-    resumen = f"✅ Canales creados: {', '.join(creados)}" if creados else "ℹ️ Todos esos canales ya estaban creados."
+    resumen = f"✅ Canales creados: {', '.join(creados)}" if creados else "ℹ️ Todos esos canales ya estaban creados y vinculados."
     aviso = await ctx.send(resumen)
     await borrar_tras_tiempo(aviso, 6)
 
@@ -910,7 +782,7 @@ async def cmd_reinicio(ctx: commands.Context, accion: str, *, resto: str):
 
         SERVIDORES_FIVEM[clave_real]["reinicios"] = [h.zfill(5) for h in horas]
         for u in urls:
-            if "discord.com/channels" in u:
+            if "https://discord.com" in u:
                 SERVIDORES_FIVEM[clave_real]["discord_canal"] = u
             else:
                 SERVIDORES_FIVEM[clave_real]["logo"] = u
@@ -926,7 +798,6 @@ async def cmd_reinicio(ctx: commands.Context, accion: str, *, resto: str):
         else:
             aviso = await ctx.send(f"❌ No encuentro el servidor **{resto.strip()}**.")
         await borrar_tras_tiempo(aviso, 6)
-
 @bot.command(name="resetcd")
 @commands.has_permissions(administrator=True)
 async def cmd_resetcd(ctx: commands.Context, *, juego: str = None):
@@ -979,12 +850,9 @@ async def cmd_ayuda(ctx: commands.Context):
     embed.add_field(
         name="👥 Comandos para todos",
         value=(
-            "• **`ip`** — Ver servidores destacados de FiveM y entrar directo.
-"
-            "• **`!servidores`** — Info completa, próximos reinicios y enlaces de estado.
-"
-            "• **`!reinicios`** — Ver cuánto falta para el próximo reinicio.
-"
+            "• **`ip`** — Ver servidores destacados, copiar `connect` y entrar directo.\n"
+            "• **`!servidores`** — Resumen rápido de servers, reinicios y Discords oficiales.\n"
+            "• **`!reinicios`** — Ver cuánto falta para el próximo reinicio.\n"
             "• **`jugar`** — Avisar a la gente con rol para echar partidas."
         ),
         inline=False
@@ -993,20 +861,13 @@ async def cmd_ayuda(ctx: commands.Context):
         embed.add_field(
             name="🛠️ Comandos de Administración",
             value=(
-                "• **`!panelroles`** / **`!avisoroles`** — Gestión del panel de roles.
-"
-                "• **`!montarguias`** / **`!crearcanal`** — Crear canales con letra `ʀᴀɴɢᴏꜱ`.
-"
-                "• **`!canalreinicios`** — Fijar el canal actual para los avisos de reinicio.
-"
-                "• **`!guiafivem`** / **`!guiavoz`** — Publicar guías rápidas.
-"
-                "• **`/ip añadir`** / **`/ip quitar`** — Gestionar servidores FiveM.
-"
-                "• **`!reinicio añadir`** / **`!reinicio quitar`** — Configurar horas de reinicio.
-"
-                "• **`!resetcd`** / **`!vercd`** — Controlar tiempos de espera.
-"
+                "• **`!panelroles`** / **`!avisoroles`** — Gestión del panel de roles.\n"
+                "• **`!montarguias`** / **`!crearcanal`** — Crear canales con letra `ʀᴀɴɢᴏꜱ`.\n"
+                "• **`!canalreinicios`** — Fijar el canal actual para avisos de reinicio.\n"
+                "• **`!guiafivem`** / **`!guiavoz`** — Publicar guías rápidas.\n"
+                "• **`/ip añadir`** / **`/ip quitar`** — Gestionar servidores FiveM.\n"
+                "• **`!reinicio añadir`** / **`!reinicio quitar`** — Configurar horas de reinicio.\n"
+                "• **`!resetcd`** / **`!vercd`** — Controlar tiempos de espera.\n"
                 "• **`!codigo`** — Exportar el código actualizado en `.txt`."
             ),
             inline=False
@@ -1026,7 +887,12 @@ async def cmd_codigo(ctx: commands.Context):
     with open(__file__, "r", encoding="utf-8") as f:
         codigo_actual = f.read()
 
-    nuevo_bloque = f"# --- INICIO DATOS SERVIDORES ---\nSERVIDORES_FIVEM = {json.dumps(SERVIDORES_FIVEM, indent=4, ensure_ascii=False)}\n# --- FIN DATOS SERVIDORES ---"
+    nuevo_bloque = (
+        f"# --- INICIO DATOS SERVIDORES ---\n"
+        f"CANAL_REINICIOS_ID = {json.dumps(CANAL_REINICIOS_ID)}\n"
+        f"SERVIDORES_FIVEM = {json.dumps(SERVIDORES_FIVEM, indent=4, ensure_ascii=False)}\n"
+        f"# --- FIN DATOS SERVIDORES ---"
+    )
     codigo_actualizado = re.sub(
         r"# --- INICIO DATOS SERVIDORES ---.*?# --- FIN DATOS SERVIDORES ---",
         nuevo_bloque,
@@ -1044,14 +910,11 @@ async def cmd_codigo(ctx: commands.Context):
     except Exception:
         await ctx.send(f"{ctx.author.mention} tienes los mensajes privados cerrados, te lo dejo por aquí:", file=discord.File(ruta_tmp, filename="bot_charletabot_actualizado.txt"))
 
-# ==========================================
-# SLASH COMMANDS (/ip añadir y /ip quitar)
-# ==========================================
 ip_group = app_commands.Group(name="ip", description="Gestionar servidores destacados de FiveM")
 
 @ip_group.command(name="añadir", description="Añade un servidor de FiveM a la lista destacada")
 @app_commands.checks.has_permissions(administrator=True)
-async def ip_anadir(interaction: discord.Interaction, nombre: str, enlace_fivem: str, discord_canal_url: str = "", logo_url: str = ""):
+async def ip_anadir(interaction: discord.Interaction, nombre: str, enlace_fivem: str, logo_url: str = "", discord_canal_url: str = ""):
     match = re.search(r"(?:detail/|join/)([a-zA-Z0-9]+)", enlace_fivem)
     codigo = match.group(1) if match else enlace_fivem.strip().split("/")[-1]
     connect_cmd = f"connect {codigo}"
@@ -1078,9 +941,6 @@ async def ip_quitar(interaction: discord.Interaction, nombre: str):
 
 bot.tree.add_command(ip_group)
 
-# ==========================================
-# ARRANQUE
-# ==========================================
 if __name__ == "__main__":
     keep_alive()
     if TOKEN:
