@@ -148,10 +148,10 @@ class MenuJuegos(discord.ui.Select):
         canal_destino = interaction.guild.get_channel(datos["canal_id"])
 
         frases = [
-            f"Illo {mencion_rol}, {self.autor.mention} está buscando gente para darle caña. Meteos a la cueva.",
-            f"Eeeh {mencion_rol}, dice {self.autor.mention} que si os hacéis unas partidas o qué.",
-            f"Atentos {mencion_rol}, {self.autor.mention} ya está listo. Id entrando a llamada que empezamos.",
-            f"Venga {mencion_rol}, {self.autor.mention} está esperando gente. No os hagáis los locos."
+            f"Guarras {mencion_rol}, {self.autor.mention} está buscando gente para darle caña. Meteos a call si no tagearme.",
+            f"putitas {mencion_rol}, dice {self.autor.mention} que si os meteis unas partidillas.",
+            f"Putos {mencion_rol}, {self.autor.mention} esta en call. Id entrando a llamada pa jugar.",
+            f"Maricones {mencion_rol}, {self.autor.mention} falta pipo meteros un rato kahbas."
         ]
 
         await interaction.message.delete()
