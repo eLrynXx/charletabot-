@@ -234,7 +234,7 @@ class SelectServidorIP(discord.ui.Select):
 
         await interaction.response.defer()
         info = await asyncio.to_thread(consultar_servidor_fivem, datos["codigo"], datos["connect"])
-                estado_txt = f"🟢 ONLINE ({info['jugadores']}/{info['max']})" if info["online"] else "🔴 OFFLINE"
+        estado_txt = f"🟢 ONLINE ({info['jugadores']}/{info['max']})" if info["online"] else "🔴 OFFLINE"
         cola_txt = calcular_tiempo_cola_aprox(info)
 
         embed = discord.Embed(
