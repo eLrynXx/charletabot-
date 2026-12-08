@@ -206,7 +206,7 @@ async def on_message(message):
             pass
         embed_roles = discord.Embed(
             title="🎮 ROLES DE JUEGOS",
-            description="Pulsa los botones de abajo para ponerte o quitarte los roles de los juegos a los que sueles darle.\n\n*Así te enterarás cuando la peña busque gente para jugar.*",
+            description="Pulsa los botones de abajo para ponerte o quitarte los roles de los juegos a los que sueles darle.\n\n*Así te enterarás cuando alguien busque gente para jugar.*",
             color=discord.Color.purple()
         )
         await message.channel.send(embed=embed_roles, view=VistaRolesPermanente())
