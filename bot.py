@@ -201,28 +201,24 @@ async def on_message(message):
 
     texto = message.content.lower().strip()
 
-    # COMANDO ADMIN: !panelroles (Panel con botones + Guía rápida)
+    # COMANDO ADMIN: !panelroles (Solo guía de roles y comando jugar)
     if texto == "!panelroles" and message.author.guild_permissions.administrator:
         try:
             await message.delete()
         except:
             pass
         embed_roles = discord.Embed(
-            title="🎮 ROLES DE JUEGOS Y GUÍA DE CHARLETABOT",
+            title="🎮 ROLES DE JUEGOS",
             description=(
-                "Pulsa los botones de abajo para **ponerte o quitarte** los roles de los juegos a los que sueles darle.\n"
-                "*(Si ya tenías el rol puesto de antes, no te preocupes que no se borra).*\n\n"
-                "**📌 ¿Cómo funciona nuestro bot?**\n"
-                "• **`jugar`** → Escríbelo en cualquier chat para elegir un juego y pegar el toque a la gente en su canal correspondiente.\n"
-                "• **`ip`** → Saca rápido el comando `connect` de FiveM listo para pegar en F8 (se borra solo a los 15s).\n"
-                "• **`➕ Crear Cueva`** → Entra a ese canal de voz y se te creará tu propia sala temporal (se borra sola cuando salís todos)."
+                "Pulsa los botones de abajo para **ponerte o quitarte** los roles de los juegos a los que sueles darle.\n\n"
+                "📌 **¿Para qué sirve?**\n"
+                "Escribe **`jugar`** en cualquier chat, elige el juego y el bot avisará en su canal a todos los que tengan ese rol."
             ),
             color=discord.Color.purple()
         )
-        embed_roles.set_footer(text="CHARLETA⭐ • Selecciona tus juegos abajo")
         await message.channel.send(embed=embed_roles, view=VistaRolesPermanente())
 
-    # COMANDO ADMIN: !avisoroles (Recordatorio para que la gente reaccione en #rangos)
+    # COMANDO ADMIN: !avisoroles
     elif texto == "!avisoroles" and message.author.guild_permissions.administrator:
         try:
             await message.delete()
