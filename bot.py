@@ -28,17 +28,17 @@ intents.guilds = True
 intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-# --- DICCIONARIO EXACTO DE JUEGOS Y SUS IDS ---
+# --- DICCIONARIO EXACTO DE JUEGOS, ROLES Y CANALES ---
 JUEGOS = {
-    "fivem": {"nombre": "FiveM", "emoji": "🚓", "id": 1476985696345653329},
-    "fortnite": {"nombre": "Fortnite", "emoji": "🔫", "id": 1476985762120466494},
-    "repo": {"nombre": "REPO", "emoji": "📦", "id": 1476985945147441234},
-    "minecraft": {"nombre": "Minecraft", "emoji": "🧱", "id": 1476985951866847273},
-    "valorant": {"nombre": "Valorant", "emoji": "🎯", "id": 1476985509787078799},
-    "phasmofobia": {"nombre": "Phasmofobia", "emoji": "👻", "id": 1476985886032920707},
-    "dbd": {"nombre": "Dead By Daylight", "emoji": "🔪", "id": 1476985598425170073},
-    "lol": {"nombre": "LoL", "emoji": "⚔️", "id": 1476986107706085376},
-    "amongus": {"nombre": "Among Us", "emoji": "🚀", "id": 1573324656167878708},
+    "fivem": {"nombre": "FiveM", "emoji": "🚓", "rol_id": 1476985696345653329, "canal_id": 1576186355883573478},
+    "fortnite": {"nombre": "Fortnite", "emoji": "🔫", "rol_id": 1476985762120466494, "canal_id": 1576186563652616233},
+    "repo": {"nombre": "REPO", "emoji": "📦", "rol_id": 1476985945147441234, "canal_id": 1576186718791401653},
+    "minecraft": {"nombre": "Minecraft", "emoji": "🧱", "rol_id": 1476985951866847273, "canal_id": 1576187423681945620},
+    "valorant": {"nombre": "Valorant", "emoji": "🎯", "rol_id": 1476985509787078799, "canal_id": 1576187070710284318},
+    "phasmofobia": {"nombre": "Phasmofobia", "emoji": "👻", "rol_id": 1476985886032920707, "canal_id": 1576187755627548823},
+    "dbd": {"nombre": "Dead By Daylight", "emoji": "🔪", "rol_id": 1476985598425170073, "canal_id": 1579660494694907934},
+    "lol": {"nombre": "LoL", "emoji": "⚔️", "rol_id": 1476986107706085376, "canal_id": 1576187605362540635},
+    "amongus": {"nombre": "Among Us", "emoji": "🚀", "rol_id": 1573324656167878708, "canal_id": 1573327916698439720},
 }
 
 # --- 1. BOTONES PERMANENTES DE ROLES (#RANGOS) ---
@@ -48,9 +48,9 @@ class BotonRol(discord.ui.Button):
             label=datos["nombre"],
             emoji=datos["emoji"],
             style=discord.ButtonStyle.secondary,
-            custom_id=f"rol_{clave}" # ID fijo para que no caduque nunca
+            custom_id=f"rol_{clave}"
         )
-        self.rol_id = datos["id"]
+        self.rol_id = datos["rol_id"]
         self.nombre_juego = datos["nombre"]
 
     async def callback(self, interaction: discord.Interaction):
@@ -68,13 +68,12 @@ class BotonRol(discord.ui.Button):
 
 class VistaRolesPermanente(discord.ui.View):
     def __init__(self):
-        super().__init__(timeout=None) # timeout=None hace que nunca caduque
+        super().__init__(timeout=None)
         for clave, datos in JUEGOS.items():
             self.add_item(BotonRol(clave, datos))
 
 @bot.event
 async def on_ready():
-    # Registra los botones permanentes cada vez que el bot se enciende
     bot.add_view(VistaRolesPermanente())
     print(f"Conectado como {bot.user}")
 
@@ -125,7 +124,7 @@ class VistaIP(discord.ui.View):
         except:
             pass
 
-# --- 3. MENÚ PARA AVISAR A ROLES DE JUEGOS ---
+# --- 3. MENÚ PARA AVISAR A ROLES EN SU CANAL CORRESPONDIENTE ---
 class MenuJuegos(discord.ui.Select):
     def __init__(self, autor):
         self.autor = autor
@@ -141,8 +140,9 @@ class MenuJuegos(discord.ui.Select):
             return
 
         clave = self.values[0]
-        rol_id = JUEGOS[clave]["id"]
-        mencion_rol = f"<@&{rol_id}>"
+        datos = JUEGOS[clave]
+        mencion_rol = f"<@&{datos['rol_id']}>"
+        canal_destino = interaction.guild.get_channel(datos["canal_id"])
 
         frases = [
             f"Illo {mencion_rol}, {self.autor.mention} está buscando peña para darle caña. Meteos a la cueva.",
@@ -152,7 +152,13 @@ class MenuJuegos(discord.ui.Select):
         ]
 
         await interaction.message.delete()
-        await interaction.channel.send(random.choice(frases))
+
+        if canal_destino:
+            await canal_destino.send(random.choice(frases))
+            if canal_destino.id != interaction.channel.id:
+                await interaction.followup.send(f"✅ Toque dado en {canal_destino.mention}", ephemeral=True)
+        else:
+            await interaction.channel.send(random.choice(frases))
 
 class VistaJuegos(discord.ui.View):
     def __init__(self, autor):
@@ -170,7 +176,7 @@ canales_temporales = []
 
 @bot.event
 async def on_voice_state_update(member, before, after):
-    if after.channel and after.channel.name == "➕ Crear Cueva":
+    if after.channel and "crear cueva" in after.channel.name.lower():
         categoria = after.channel.category
         nuevo_canal = await member.guild.create_voice_channel(
             name=f"🔊 Cueva de {member.display_name}",
@@ -192,7 +198,7 @@ async def on_message(message):
 
     texto = message.content.lower().strip()
 
-    # COMANDO ADMIN: !panelroles (Pone el mensaje de botones en #rangos)
+    # COMANDO ADMIN: !panelroles
     if texto == "!panelroles" and message.author.guild_permissions.administrator:
         try:
             await message.delete()
