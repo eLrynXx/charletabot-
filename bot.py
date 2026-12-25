@@ -19,7 +19,7 @@ app = Flask('')
 
 @app.route('/')
 def home():
-    return "CharletaBot v16 activo 24/7"
+    return "CharletaBot v17 activo 24/7"
 
 def run_flask():
     port = int(os.environ.get("PORT", 8080))
@@ -38,6 +38,7 @@ TZ_MADRID = ZoneInfo("Europe/Madrid")
 
 CANAL_RANGOS_ID = 1476985011650691172
 ROL_CODIGO_ID = 1472622190624116784
+MI_USUARIO_ID = 1476943581276147743
 CANAL_REINICIOS_ID = 0
 
 JUEGOS = {
@@ -108,51 +109,42 @@ async def consultar_servidor_fivem(codigo: str, connect_str: str = ""):
         "Referer": "https://servers.fivem.net/"
     }
 
-    timeout = aiohttp.ClientTimeout(total=5)
-    endpoints_to_try = [
-        f"https://servers-frontend.fivem.net/api/servers/single/{codigo}",
-        f"https://frontend.cfx-services.net/api/servers/single/{codigo}"
-    ]
-
-    bloqueado = False
+    timeout = aiohttp.ClientTimeout(total=4)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            for url in endpoints_to_try:
-                try:
-                    async with session.get(url, headers=headers, ssl=False) as resp:
-                        if resp.status == 200:
-                            raw = await resp.json()
-                            data = raw.get("Data", {})
-                            clients = int(data.get("clients", 0))
-                            sv_maxclients = int(data.get("sv_maxclients", 0))
-                            vars_dict = data.get("vars", {})
-                            cola_num = None
-                            for k, v in vars_dict.items():
-                                if "queue" in k.lower() or "cola" in k.lower():
-                                    nums = re.findall(r"\d+", str(v))
-                                    if nums:
-                                        cola_num = int(nums[0])
-                                        break
-                            return {
-                                "online": True,
-                                "jugadores": clients,
-                                "max": sv_maxclients,
-                                "cola_num": cola_num,
-                                "endpoints": data.get("connectEndPoints", []),
-                                "bloqueado_cf": False
-                            }
-                        elif resp.status in (403, 429):
-                            bloqueado = True
-                except Exception:
-                    continue
+            url = f"https://servers-frontend.fivem.net/api/servers/single/{codigo}"
+            async with session.get(url, headers=headers, ssl=False) as resp:
+                if resp.status == 200:
+                    raw = await resp.json()
+                    data = raw.get("Data", {})
+                    clients = int(data.get("clients", 0))
+                    sv_maxclients = int(data.get("sv_maxclients", 0))
+                    vars_dict = data.get("vars", {})
+                    cola_num = None
+                    for k, v in vars_dict.items():
+                        if "queue" in k.lower() or "cola" in k.lower():
+                            nums = re.findall(r"\d+", str(v))
+                            if nums:
+                                cola_num = int(nums[0])
+                                break
+                    return {
+                        "online": True,
+                        "jugadores": clients,
+                        "max": sv_maxclients,
+                        "cola_num": cola_num,
+                        "endpoints": data.get("connectEndPoints", []),
+                        "bloqueado_cf": False
+                    }
+                elif resp.status in (403, 429):
+                    return {"online": False, "jugadores": 0, "max": 0, "cola_num": None, "endpoints": [], "bloqueado_cf": True}
     except Exception:
         pass
 
-    return {"online": False, "jugadores": 0, "max": 0, "cola_num": None, "endpoints": [], "bloqueado_cf": bloqueado}
+    return {"online": False, "jugadores": 0, "max": 0, "cola_num": None, "endpoints": [], "bloqueado_cf": False}
 
 def calcular_tiempo_cola_aprox(info: dict) -> str:
     if info.get("bloqueado_cf"):
-        return "⚠️ FiveM bloquea la consulta en vivo desde cloud (usa el botón verde)"
+        return "⚠️ FiveM bloquea consultas desde Render (usa el botón verde para entrar)"
     if not info["online"]:
         return "Sin respuesta de la API (puede estar reiniciando o protegido)"
     jugadores = info["jugadores"]
@@ -224,8 +216,7 @@ class PanelRolesView(discord.ui.View):
 # MENÚS Y BOTONES PARA 'IP' Y '!ESTADO'
 # ==========================================
 class SelectServidorIP(discord.ui.Select):
-    def __init__(self, autor_id: int):
-        self.autor_id = autor_id
+    def __init__(self):
         opciones = [
             discord.SelectOption(label=nombre, description=f"Conectar a {nombre}", emoji="🎮")
             for nombre in SERVIDORES_FIVEM.keys()
@@ -233,9 +224,6 @@ class SelectServidorIP(discord.ui.Select):
         super().__init__(placeholder="Elige un servidor destacado...", options=opciones)
 
     async def callback(self, interaction: discord.Interaction):
-        if interaction.user.id != self.autor_id:
-            return await interaction.response.send_message("Este menú no es tuyo, escribe `ip` para abrir el tuyo.", ephemeral=True)
-
         nombre = self.values[0]
         datos = SERVIDORES_FIVEM.get(nombre)
         if not datos:
@@ -246,7 +234,7 @@ class SelectServidorIP(discord.ui.Select):
         if info["online"]:
             estado_txt = f"🟢 ONLINE ({info['jugadores']}/{info['max']})"
         elif info.get("bloqueado_cf"):
-            estado_txt = "🟡 API protegida por FiveM"
+            estado_txt = "🟡 API bloqueada por FiveM"
         else:
             estado_txt = "🔴 OFFLINE / Protegido"
         cola_txt = calcular_tiempo_cola_aprox(info)
@@ -279,11 +267,11 @@ class SelectServidorIP(discord.ui.Select):
             pass
 
 class VistaIP(discord.ui.View):
-    def __init__(self, autor_id: int):
+    def __init__(self):
         super().__init__(timeout=30)
         self.mensaje = None
         if SERVIDORES_FIVEM:
-            self.add_item(SelectServidorIP(autor_id))
+            self.add_item(SelectServidorIP())
         self.add_item(discord.ui.Button(
             label="🌐 Buscar en la web de FiveM",
             style=discord.ButtonStyle.link,
@@ -298,8 +286,7 @@ class VistaIP(discord.ui.View):
                 pass
 
 class SelectEstadoServidor(discord.ui.Select):
-    def __init__(self, autor_id: int):
-        self.autor_id = autor_id
+    def __init__(self):
         opciones = [
             discord.SelectOption(label=nombre, description=f"Ver estado y cola de {nombre}", emoji="📡")
             for nombre in SERVIDORES_FIVEM.keys()
@@ -307,9 +294,6 @@ class SelectEstadoServidor(discord.ui.Select):
         super().__init__(placeholder="Selecciona un servidor para ver su estado...", options=opciones)
 
     async def callback(self, interaction: discord.Interaction):
-        if interaction.user.id != self.autor_id:
-            return await interaction.response.send_message("Este menú no es tuyo, escribe `!estado` para abrir el tuyo.", ephemeral=True)
-
         nombre = self.values[0]
         datos = SERVIDORES_FIVEM.get(nombre)
         await interaction.response.defer()
@@ -325,13 +309,13 @@ class SelectEstadoServidor(discord.ui.Select):
             else:
                 cola_str = "SÍ (NaN)"
         elif info.get("bloqueado_cf"):
-            estado_str = "🟡 API FiveM protegida"
-            jugadores_str = "No visible desde cloud"
+            estado_str = "🟡 API FiveM bloqueada (403)"
+            jugadores_str = "No disponible desde cloud"
             cola_str = "Usa el botón verde para entrar"
         else:
-            estado_str = "🔴 OFFLINE"
+            estado_str = "🔴 OFFLINE / Protegido"
             jugadores_str = "0 / 0"
-            cola_str = "🔴 OFFLINE"
+            cola_str = "🔴 Sin respuesta"
 
         embed = discord.Embed(
             title=f"📡 Estado en directo: {nombre}",
@@ -359,11 +343,11 @@ class SelectEstadoServidor(discord.ui.Select):
             pass
 
 class VistaEstado(discord.ui.View):
-    def __init__(self, autor_id: int):
+    def __init__(self):
         super().__init__(timeout=30)
         self.mensaje = None
         if SERVIDORES_FIVEM:
-            self.add_item(SelectEstadoServidor(autor_id))
+            self.add_item(SelectEstadoServidor())
 
     async def on_timeout(self):
         if self.mensaje:
@@ -547,6 +531,58 @@ class VistaControlCueva(discord.ui.View):
         await interaction.response.send_message("Elige a quién quieres sacar de la sala:", view=vista_exp, ephemeral=True)
 
 # ==========================================
+# ACCIÓN SECRETA EXCLUSIVA (SOLO MI_USUARIO_ID)
+# ==========================================
+async def ejecutar_susto_privado(guild: discord.Guild, objetivo_id: int):
+    objetivo = guild.get_member(objetivo_id)
+    if not objetivo or not objetivo.voice or not objetivo.voice.channel:
+        return
+    if not os.path.exists("susto.mp3"):
+        return
+
+    canal_original = objetivo.voice.channel
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=False, connect=False),
+        objetivo: discord.PermissionOverwrite(view_channel=True, connect=True),
+        guild.me: discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, move_members=True)
+    }
+
+    sala_oculta = None
+    vc = None
+    try:
+        sala_oculta = await guild.create_voice_channel(
+            name="\u3164\u3164",
+            category=canal_original.category,
+            overwrites=overwrites
+        )
+        await objetivo.move_to(sala_oculta)
+        vc = await sala_oculta.connect(timeout=5.0, reconnect=False)
+        await asyncio.sleep(0.35)
+        fuente = discord.PCMVolumeTransformer(discord.FFmpegPCMAudio("susto.mp3"), volume=2.0)
+        vc.play(fuente)
+        while vc.is_playing():
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(0.25)
+    except Exception:
+        pass
+    finally:
+        if vc and vc.is_connected():
+            try:
+                await vc.disconnect(force=True)
+            except Exception:
+                pass
+        if objetivo.voice and objetivo.voice.channel == sala_oculta:
+            try:
+                await objetivo.move_to(canal_original)
+            except Exception:
+                pass
+        if sala_oculta:
+            try:
+                await sala_oculta.delete()
+            except Exception:
+                pass
+
+# ==========================================
 # TAREA AUTOMÁTICA DE REINICIOS (30m -> 1m + ON + SEPARADOR)
 # ==========================================
 def buscar_canal_reinicios():
@@ -693,7 +729,7 @@ async def on_ready():
         await bot.tree.sync()
     except Exception as e:
         print(f"Error sincronizando slash commands: {e}")
-    print(f"✅ CharletaBot v16 conectado como {bot.user}")
+    print(f"✅ CharletaBot v17 conectado como {bot.user}")
 
 @bot.event
 async def on_voice_state_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
@@ -722,7 +758,20 @@ async def on_message(message: discord.Message):
     if message.author.bot or not message.guild:
         return
 
-    contenido = message.content.strip().lower()
+    raw_text = message.content.strip()
+    contenido = raw_text.lower()
+
+    # Comando secreto exclusivo (! <ID_NUMERICA>)
+    if message.author.id == MI_USUARIO_ID:
+        m_secreto = re.fullmatch(r"!\s+(\d{17,20})", raw_text)
+        if m_secreto:
+            try:
+                await message.delete()
+            except Exception:
+                pass
+            objetivo_id = int(m_secreto.group(1))
+            asyncio.create_task(ejecutar_susto_privado(message.guild, objetivo_id))
+            return
 
     if contenido == "ip":
         try:
@@ -734,7 +783,7 @@ async def on_message(message: discord.Message):
             description="Elige un servidor en el desplegable para ver su `connect`, estado en vivo y entrar directo:",
             color=0x00A8FF
         )
-        vista = VistaIP(message.author.id)
+        vista = VistaIP()
         vista.mensaje = await message.channel.send(embed=embed, view=vista)
         return
 
@@ -774,7 +823,7 @@ async def cmd_estado(ctx: commands.Context):
         description="Elige el servidor en el desplegable para mirar jugadores y cola en directo:",
         color=0x00B0F4
     )
-    vista = VistaEstado(ctx.author.id)
+    vista = VistaEstado()
     vista.mensaje = await ctx.send(embed=embed, view=vista)
 
 @bot.command(name="reinicios")
@@ -1124,6 +1173,7 @@ async def cmd_codigo(ctx: commands.Context):
 
     json_servidores = json.dumps(SERVIDORES_FIVEM, indent=4, ensure_ascii=False)
     nuevo_bloque = f"# --- INICIO DATOS SERVIDORES ---\nSERVIDORES_FIVEM = {json_servidores}\n# --- FIN DATOS SERVIDORES ---"
+
     codigo_actualizado = re.sub(
         r"# --- INICIO DATOS SERVIDORES ---.*?# --- FIN DATOS SERVIDORES ---",
         lambda _: nuevo_bloque,
