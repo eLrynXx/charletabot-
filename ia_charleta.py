@@ -615,7 +615,7 @@ def registrar_ia(bot: commands.Bot, **kwargs):
 
             resp = await asyncio.to_thread(
                 client.models.generate_content,
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash-lite",
                 contents=prompt_usuario,
                 config=config_tools
             )
@@ -638,7 +638,7 @@ def registrar_ia(bot: commands.Bot, **kwargs):
 
         resp = await asyncio.to_thread(
             client.models.generate_content,
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=prompt_usuario,
             config=config_web
         )
