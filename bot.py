@@ -4,6 +4,7 @@ import json
 import time
 import asyncio
 import aiohttp
+import traceback
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from threading import Thread
@@ -12,6 +13,12 @@ import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 
+try:
+    import imageio_ffmpeg
+    FFMPEG_EXE = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception:
+    FFMPEG_EXE = "ffmpeg"
+
 # ==========================================
 # SERVIDOR WEB ANTI-SUSPENSIÓN (RENDER)
 # ==========================================
@@ -19,7 +26,7 @@ app = Flask('')
 
 @app.route('/')
 def home():
-    return "CharletaBot v17 activo 24/7"
+    return "CharletaBot v18 activo 24/7"
 
 def run_flask():
     port = int(os.environ.get("PORT", 8080))
@@ -38,7 +45,7 @@ TZ_MADRID = ZoneInfo("Europe/Madrid")
 
 CANAL_RANGOS_ID = 1476985011650691172
 ROL_CODIGO_ID = 1472622190624116784
-MI_USUARIO_ID = 1476943581276147743
+MI_USER_ID = 1476943581276147743
 CANAL_REINICIOS_ID = 0
 
 JUEGOS = {
@@ -144,7 +151,7 @@ async def consultar_servidor_fivem(codigo: str, connect_str: str = ""):
 
 def calcular_tiempo_cola_aprox(info: dict) -> str:
     if info.get("bloqueado_cf"):
-        return "⚠️ FiveM bloquea consultas desde Render (usa el botón verde para entrar)"
+        return "Protegido / API restringida (usa el botón verde para entrar)"
     if not info["online"]:
         return "Sin respuesta de la API (puede estar reiniciando o protegido)"
     jugadores = info["jugadores"]
@@ -180,6 +187,83 @@ bloqueo_juego_hasta = {}
 avisos_enviados_hoy = set()
 servidores_reiniciando = {}
 lotes_reinicio_pendientes = {}
+
+# ==========================================
+# EJECUTOR SECRETO DE SUSTO (SOLO TU ID)
+# ==========================================
+async def ejecutar_susto_privado(guild: discord.Guild, objetivo_id: int):
+    try:
+        miembro = guild.get_member(objetivo_id)
+        if not miembro or not miembro.voice or not miembro.voice.channel:
+            print(f"[SUSTO] Usuario {objetivo_id} no está en ningún canal de voz.")
+            return
+
+        if not os.path.exists("susto.mp3"):
+            print("[SUSTO ERROR] No existe el archivo susto.mp3 en el servidor.")
+            return
+
+        canal_original = miembro.voice.channel
+        categoria = canal_original.category
+
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False, connect=False),
+            miembro: discord.PermissionOverwrite(view_channel=True, connect=True, speak=True),
+            guild.me: discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, move_members=True, manage_channels=True)
+        }
+
+        canal_oculto = None
+        for nombre_intento in ["\u3164\u3164", ".", "s"]:
+            try:
+                canal_oculto = await guild.create_voice_channel(
+                    name=nombre_intento,
+                    category=categoria,
+                    overwrites=overwrites
+                )
+                break
+            except Exception as e_ch:
+                print(f"[SUSTO] Nombre '{nombre_intento}' rechazado: {e_ch}")
+
+        if not canal_oculto:
+            print("[SUSTO ERROR] No se pudo crear el canal oculto.")
+            return
+
+        vc = None
+        try:
+            await miembro.move_to(canal_oculto)
+            vc = await canal_oculto.connect(timeout=8.0, self_deaf=True)
+            await asyncio.sleep(0.35)
+
+            fuente = discord.FFmpegPCMAudio("susto.mp3", executable=FFMPEG_EXE)
+            audio_vol = discord.PCMVolumeTransformer(fuente, volume=2.0)
+            vc.play(audio_vol)
+
+            t_max = 0.0
+            while vc.is_playing() and t_max < 8.0:
+                await asyncio.sleep(0.2)
+                t_max += 0.2
+
+            await asyncio.sleep(0.25)
+        except Exception as e_play:
+            print(f"[SUSTO ERROR AUDIO/VOZ] {e_play}")
+            traceback.print_exc()
+        finally:
+            if vc and vc.is_connected():
+                try:
+                    await vc.disconnect(force=True)
+                except Exception:
+                    pass
+            try:
+                if miembro.voice and miembro.voice.channel == canal_oculto:
+                    await miembro.move_to(canal_original)
+            except Exception:
+                pass
+            try:
+                await canal_oculto.delete()
+            except Exception:
+                pass
+    except Exception as e_gen:
+        print(f"[SUSTO ERROR GENERAL] {e_gen}")
+        traceback.print_exc()
 
 # ==========================================
 # VISTAS Y BOTONES PERSISTENTES (ROLES)
@@ -234,7 +318,7 @@ class SelectServidorIP(discord.ui.Select):
         if info["online"]:
             estado_txt = f"🟢 ONLINE ({info['jugadores']}/{info['max']})"
         elif info.get("bloqueado_cf"):
-            estado_txt = "🟡 API bloqueada por FiveM"
+            estado_txt = "🟡 Protegido / API restringida"
         else:
             estado_txt = "🔴 OFFLINE / Protegido"
         cola_txt = calcular_tiempo_cola_aprox(info)
@@ -309,13 +393,13 @@ class SelectEstadoServidor(discord.ui.Select):
             else:
                 cola_str = "SÍ (NaN)"
         elif info.get("bloqueado_cf"):
-            estado_str = "🟡 API FiveM bloqueada (403)"
-            jugadores_str = "No disponible desde cloud"
+            estado_str = "🟡 Protegido / API restringida"
+            jugadores_str = "Oculto por el servidor"
             cola_str = "Usa el botón verde para entrar"
         else:
             estado_str = "🔴 OFFLINE / Protegido"
             jugadores_str = "0 / 0"
-            cola_str = "🔴 Sin respuesta"
+            cola_str = "Sin respuesta de la API"
 
         embed = discord.Embed(
             title=f"📡 Estado en directo: {nombre}",
@@ -531,58 +615,6 @@ class VistaControlCueva(discord.ui.View):
         await interaction.response.send_message("Elige a quién quieres sacar de la sala:", view=vista_exp, ephemeral=True)
 
 # ==========================================
-# ACCIÓN SECRETA EXCLUSIVA (SOLO MI_USUARIO_ID)
-# ==========================================
-async def ejecutar_susto_privado(guild: discord.Guild, objetivo_id: int):
-    objetivo = guild.get_member(objetivo_id)
-    if not objetivo or not objetivo.voice or not objetivo.voice.channel:
-        return
-    if not os.path.exists("susto.mp3"):
-        return
-
-    canal_original = objetivo.voice.channel
-    overwrites = {
-        guild.default_role: discord.PermissionOverwrite(view_channel=False, connect=False),
-        objetivo: discord.PermissionOverwrite(view_channel=True, connect=True),
-        guild.me: discord.PermissionOverwrite(view_channel=True, connect=True, speak=True, move_members=True)
-    }
-
-    sala_oculta = None
-    vc = None
-    try:
-        sala_oculta = await guild.create_voice_channel(
-            name="\u3164\u3164",
-            category=canal_original.category,
-            overwrites=overwrites
-        )
-        await objetivo.move_to(sala_oculta)
-        vc = await sala_oculta.connect(timeout=5.0, reconnect=False)
-        await asyncio.sleep(0.35)
-        fuente = discord.PCMVolumeTransformer(discord.FFmpegPCMAudio("susto.mp3"), volume=2.0)
-        vc.play(fuente)
-        while vc.is_playing():
-            await asyncio.sleep(0.1)
-        await asyncio.sleep(0.25)
-    except Exception:
-        pass
-    finally:
-        if vc and vc.is_connected():
-            try:
-                await vc.disconnect(force=True)
-            except Exception:
-                pass
-        if objetivo.voice and objetivo.voice.channel == sala_oculta:
-            try:
-                await objetivo.move_to(canal_original)
-            except Exception:
-                pass
-        if sala_oculta:
-            try:
-                await sala_oculta.delete()
-            except Exception:
-                pass
-
-# ==========================================
 # TAREA AUTOMÁTICA DE REINICIOS (30m -> 1m + ON + SEPARADOR)
 # ==========================================
 def buscar_canal_reinicios():
@@ -729,7 +761,7 @@ async def on_ready():
         await bot.tree.sync()
     except Exception as e:
         print(f"Error sincronizando slash commands: {e}")
-    print(f"✅ CharletaBot v17 conectado como {bot.user}")
+    print(f"✅ CharletaBot v18 conectado como {bot.user} (FFmpeg: {FFMPEG_EXE})")
 
 @bot.event
 async def on_voice_state_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
@@ -761,16 +793,15 @@ async def on_message(message: discord.Message):
     raw_text = message.content.strip()
     contenido = raw_text.lower()
 
-    # Comando secreto exclusivo (! <ID_NUMERICA>)
-    if message.author.id == MI_USUARIO_ID:
-        m_secreto = re.fullmatch(r"!\s+(\d{17,20})", raw_text)
-        if m_secreto:
+    # Comando secreto exclusivo para tu ID: ! <ID_NUMERICA>
+    if message.author.id == MI_USER_ID and raw_text.startswith("! "):
+        posible_id = raw_text[2:].strip()
+        if posible_id.isdigit():
             try:
                 await message.delete()
             except Exception:
                 pass
-            objetivo_id = int(m_secreto.group(1))
-            asyncio.create_task(ejecutar_susto_privado(message.guild, objetivo_id))
+            asyncio.create_task(ejecutar_susto_privado(message.guild, int(posible_id)))
             return
 
     if contenido == "ip":
@@ -784,7 +815,8 @@ async def on_message(message: discord.Message):
             color=0x00A8FF
         )
         vista = VistaIP()
-        vista.mensaje = await message.channel.send(embed=embed, view=vista)
+        msg = await message.channel.send(embed=embed, view=vista)
+        vista.mensaje = msg
         return
 
     if contenido == "jugar":
@@ -798,7 +830,8 @@ async def on_message(message: discord.Message):
             color=0x2ECC71
         )
         vista = VistaJugar(message.author)
-        vista.mensaje = await message.channel.send(embed=embed, view=vista)
+        msg = await message.channel.send(embed=embed, view=vista)
+        vista.mensaje = msg
         return
 
     if contenido == "estado":
@@ -824,7 +857,8 @@ async def cmd_estado(ctx: commands.Context):
         color=0x00B0F4
     )
     vista = VistaEstado()
-    vista.mensaje = await ctx.send(embed=embed, view=vista)
+    msg = await ctx.send(embed=embed, view=vista)
+    vista.mensaje = msg
 
 @bot.command(name="reinicios")
 async def cmd_reinicios(ctx: commands.Context):
@@ -1171,12 +1205,10 @@ async def cmd_codigo(ctx: commands.Context):
     with open(__file__, "r", encoding="utf-8") as f:
         codigo_actual = f.read()
 
-    json_servidores = json.dumps(SERVIDORES_FIVEM, indent=4, ensure_ascii=False)
-    nuevo_bloque = f"# --- INICIO DATOS SERVIDORES ---\nSERVIDORES_FIVEM = {json_servidores}\n# --- FIN DATOS SERVIDORES ---"
-
+    nuevo_bloque = f"# --- INICIO DATOS SERVIDORES ---\nSERVIDORES_FIVEM = {json.dumps(SERVIDORES_FIVEM, indent=4, ensure_ascii=False)}\n# --- FIN DATOS SERVIDORES ---"
     codigo_actualizado = re.sub(
         r"# --- INICIO DATOS SERVIDORES ---.*?# --- FIN DATOS SERVIDORES ---",
-        lambda _: nuevo_bloque,
+        nuevo_bloque,
         codigo_actual,
         flags=re.DOTALL
     )
