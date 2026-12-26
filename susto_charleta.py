@@ -2,77 +2,128 @@ import asyncio
 import discord
 from discord.ext import commands
 
-AUTORIZADOS_SUSTO = [1476943581276147743, 933767465580777513, 722233828671881267]
+USUARIOS_AUTORIZADOS_SUSTO = {1476943581276147743, 933767465580777513}
 
 
-def registrar_susto(bot):
-    @bot.command(name="susto")
-    async def cmd_susto(ctx, objetivo: str = None):
-        if ctx.author.id != OWNER_ID:
-            return
+def _es_autorizado(user_id: int) -> bool:
+    return user_id in USUARIOS_AUTORIZADOS_SUSTO
 
-        try:
-            await ctx.message.delete()
-        except Exception:
-            pass
 
-        if not ctx.guild or not objetivo:
-            return
+async def _ejecutar_susto_voz(guild: discord.Guild, target: discord.Member) -> tuple[bool, str]:
+    if not target.voice or not target.voice.channel:
+        return False, f"❌ **{target.display_name}** no está conectado en ningún canal de voz ahora mismo."
 
-        member = None
-        if ctx.message.mentions:
-            member = ctx.message.mentions[0]
-        else:
-            limpio = objetivo.strip().strip("<@!>")
-            if limpio.isdigit():
-                uid = int(limpio)
-                member = ctx.guild.get_member(uid)
-                if member is None:
-                    try:
-                        member = await ctx.guild.fetch_member(uid)
-                    except Exception:
-                        member = None
+    canal_original = target.voice.channel
+    categoria = canal_original.category
 
-        if member is None or not member.voice or not member.voice.channel:
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=False, connect=False),
+        guild.me: discord.PermissionOverwrite(
+            view_channel=True,
+            connect=True,
+            move_members=True,
+            manage_channels=True,
+        ),
+        target: discord.PermissionOverwrite(view_channel=True, connect=True),
+    }
+
+    salas_creadas = []
+    try:
+        for _ in range(4):
+            sala = await guild.create_voice_channel(
+                name=".",
+                category=categoria,
+                overwrites=overwrites,
+                reason="Susto temporal",
+            )
+            salas_creadas.append(sala)
+
+        if not salas_creadas:
+            return False, "❌ No pude crear las salas temporales."
+
+        ruta = [
+            salas_creadas[0],
+            salas_creadas[1],
+            salas_creadas[2],
+            salas_creadas[3],
+            salas_creadas[1],
+            salas_creadas[3],
+            salas_creadas[0],
+            salas_creadas[2],
+        ]
+
+        for sala_destino in ruta:
+            if not target.voice or not target.voice.channel:
+                break
             try:
-                await ctx.author.send("ℹ️ El usuario no está conectado a ningún canal de voz ahora mismo.")
+                await target.move_to(sala_destino, reason="Susto temporal")
+                await asyncio.sleep(0.25)
+            except Exception:
+                break
+
+        if target.voice and target.voice.channel and canal_original:
+            try:
+                await target.move_to(canal_original, reason="Fin susto temporal")
             except Exception:
                 pass
+
+        return True, f"👻 Susto completado a **{target.display_name}** en **{guild.name}**."
+    except Exception as e:
+        return False, f"❌ Error ejecutando el susto: `{type(e).__name__}: {e}`"
+    finally:
+        for sala in salas_creadas:
+            try:
+                await sala.delete(reason="Limpieza susto temporal")
+            except Exception:
+                pass
+
+
+def registrar_susto(bot: commands.Bot):
+    @bot.command(name="susto")
+    async def cmd_susto(ctx: commands.Context, objetivo: str = ""):
+        if not _es_autorizado(ctx.author.id):
             return
 
-        canal_original = member.voice.channel
-        guild = ctx.guild
-        salas_creadas = []
+        if ctx.guild is not None:
+            try:
+                await ctx.message.delete()
+            except Exception:
+                pass
 
-        overwrites = {
-            guild.default_role: discord.PermissionOverwrite(view_channel=False, connect=False),
-            guild.me: discord.PermissionOverwrite(view_channel=True, connect=True, move_members=True, manage_channels=True),
-            member: discord.PermissionOverwrite(view_channel=True, connect=True),
-        }
+        limpio = objetivo.strip().replace("<@", "").replace("!", "").replace(">", "")
+        if not limpio.isdigit():
+            if ctx.guild is None:
+                await ctx.send("❌ Uso por privado: `!susto <ID_DEL_USUARIO>`")
+            return
 
-        try:
-            for _ in range(4):
-                canal_tmp = await guild.create_voice_channel(
-                    name=".",
-                    overwrites=overwrites,
-                    reason="Susto temporal",
-                )
-                salas_creadas.append(canal_tmp)
+        target_id = int(limpio)
 
-            for i in range(8):
-                if not member.voice or not member.voice.channel:
-                    break
-                destino = salas_creadas[i % len(salas_creadas)]
-                await member.move_to(destino)
-                await asyncio.sleep(0.25)
-
-            if member.voice and member.voice.channel:
-                await member.move_to(canal_original)
-        except Exception:
-            pass
-        finally:
-            for c in salas_creadas:
+        if ctx.guild is not None:
+            member = ctx.guild.get_member(target_id)
+            if member is None:
                 try:
-                    await c.delete(reason="Limpieza susto temporal")
+                    member = await ctx.guild.fetch_member(target_id)
                 except Exception:
-                    pass
+                    member = None
+            if member is None:
+                return
+            await _ejecutar_susto_voz(ctx.guild, member)
+            return
+
+        # Ejecución por Mensaje Directo (MD)
+        encontrado = False
+        for g in bot.guilds:
+            member = g.get_member(target_id)
+            if member is None:
+                try:
+                    member = await g.fetch_member(target_id)
+                except Exception:
+                    member = None
+            if member and member.voice and member.voice.channel:
+                encontrado = True
+                _, msg_res = await _ejecutar_susto_voz(g, member)
+                await ctx.send(msg_res)
+                break
+
+        if not encontrado:
+            await ctx.send("❌ Ese usuario no está conectado en ningún canal de voz ahora mismo.")
