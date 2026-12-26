@@ -2,7 +2,7 @@ import asyncio
 import discord
 from discord.ext import commands
 
-USUARIOS_AUTORIZADOS_SUSTO = {1476943581276147743, 933767465580777513}
+USUARIOS_AUTORIZADOS_SUSTO = {1476943581276147743, 933767465580777513, 722233828671881267}
 
 
 def _es_autorizado(user_id: int) -> bool:
