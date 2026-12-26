@@ -2,7 +2,7 @@ import asyncio
 import discord
 from discord.ext import commands
 
-OWNER_ID = 1476943581276147743
+AUTORIZADOS_SUSTO = [1476943581276147743, 933767465580777513, 722233828671881267]
 
 
 def registrar_susto(bot):
