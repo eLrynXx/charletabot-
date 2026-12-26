@@ -1,104 +1,152 @@
 import os
-import sys
 import re
+import sys
 import json
-import time
 import asyncio
 import datetime
 from zoneinfo import ZoneInfo
 import urllib.request
 import urllib.error
 import threading
+from flask import Flask
 import discord
 from discord.ext import commands
-from flask import Flask
 
 sys.stdout.reconfigure(line_buffering=True)
 
-TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
 ZONA_ES = ZoneInfo("Europe/Madrid")
-
 OWNER_ID = 1476943581276147743
-SOLICITUDES_IDS = [1476943581276147743, 933767465580777513]
 
 CANAL_RANGOS_ID = 1476985011650691172
 CANAL_REINICIOS_ID = 1477019801435242566
+CANAL_GUIA_JUEGOS_ID = 1476985159537758249
+CANAL_GUIA_FIVEM_ID = 1476985200239284264
+CANAL_GUIA_VOZ_ID = 1476985241435607060
 
-# --- CONFIGURACIÓN DE JUEGOS Y ROLES ---
-JUEGOS = {
-    "fivem": {"nombre": "FiveM", "rol": "FiveM", "emoji": "🚓", "canal": "fivem"},
-    "fortnite": {"nombre": "Fortnite", "rol": "Fortnite", "emoji": "🪂", "canal": "fortnite"},
-    "roblox": {"nombre": "Roblox", "rol": "Roblox", "emoji": "🧱", "canal": "roblox"},
-    "rl": {"nombre": "Rocket League", "rol": "Rocket League", "emoji": "🚗", "canal": "rocket-league"},
-    "rocket": {"nombre": "Rocket League", "rol": "Rocket League", "emoji": "🚗", "canal": "rocket-league"},
-    "r6": {"nombre": "Rainbow Six", "rol": "Rainbow Six", "emoji": "🛡️", "canal": "rainbow-six"},
-    "brawl": {"nombre": "Brawl Stars", "rol": "Brawl Stars", "emoji": "⭐", "canal": "brawl-stars"},
-    "clash": {"nombre": "Clash Royale", "rol": "Clash Royale", "emoji": "👑", "canal": "clash-royale"},
-    "minecraft": {"nombre": "Minecraft", "rol": "Minecraft", "emoji": "⛏️", "canal": "minecraft"},
-    "cs2": {"nombre": "CS2", "rol": "CS2", "emoji": "🔫", "canal": "cs2"},
-}
-
-LISTA_ROLES_PANEL = [
-    ("FiveM", "🚓"),
-    ("Fortnite", "🪂"),
-    ("Roblox", "🧱"),
-    ("Rocket League", "🚗"),
-    ("Rainbow Six", "🛡️"),
-    ("Brawl Stars", "⭐"),
-    ("Clash Royale", "👑"),
-    ("Minecraft", "⛏️"),
-    ("CS2", "🔫"),
-]
-
-# --- SERVIDORES FIVEM ---
+# ==========================================================
+# SERVIDORES FIVEM CONFIGURADOS
+# ==========================================================
 SERVIDORES_FIVEM = {
     "Oryzon RP": {
-        "cfx_id": "ryv977",
-        "url": "https://cfx.re/join/ryv977",
-        "url_join": "https://cfx.re/join/ryv977",
-        "connect": "connect cfx.re/join/ryv977",
+        "cfx_id": "y6y67j",
+        "url": "https://cfx.re/join/y6y67j",
+        "url_join": "https://cfx.re/join/y6y67j",
+        "connect": "connect cfx.re/join/y6y67j",
         "reinicios": ["06:00", "14:00", "22:00"],
         "logo": None,
         "color": 0x9B59B6,
     },
     "Check point": {
-        "cfx_id": "4e38bv",
-        "url": "https://cfx.re/join/4e38bv",
-        "url_join": "https://cfx.re/join/4e38bv",
-        "connect": "connect cfx.re/join/4e38bv",
+        "cfx_id": "v9k38q",
+        "url": "https://cfx.re/join/v9k38q",
+        "url_join": "https://cfx.re/join/v9k38q",
+        "connect": "connect cfx.re/join/v9k38q",
         "reinicios": ["05:00", "13:00", "21:00"],
+        "logo": None,
+        "color": 0x3498DB,
+    },
+    "Origen LS": {
+        "cfx_id": "8k7r4m",
+        "url": "https://cfx.re/join/8k7r4m",
+        "url_join": "https://cfx.re/join/8k7r4m",
+        "connect": "connect cfx.re/join/8k7r4m",
+        "reinicios": ["07:00", "15:00", "23:00"],
         "logo": None,
         "color": 0xE67E22,
     },
-    "Origen LS": {
-        "cfx_id": "9q848b",
-        "url": "https://cfx.re/join/9q848b",
-        "url_join": "https://cfx.re/join/9q848b",
-        "connect": "connect cfx.re/join/9q848b",
-        "reinicios": ["08:00", "16:00", "00:00"],
-        "logo": None,
-        "color": 0x2ECC71,
+}
+
+# ==========================================================
+# LOS 9 JUEGOS EXACTOS DE [ 🎮 ] JUEGOS [ 🎮 ]
+# ==========================================================
+JUEGOS = {
+    "fivem": {
+        "nombre": "FiveM",
+        "rol": "FiveM",
+        "canal": "fivem",
+        "emoji": "🚓",
+        "aliases": ["fivem", "gta", "gtarp", "roleplay"],
+    },
+    "fortnite": {
+        "nombre": "Fortnite",
+        "rol": "Fortnite",
+        "canal": "fornite",
+        "emoji": "🔫",
+        "aliases": ["fortnite", "fornite", "fort"],
+    },
+    "repo": {
+        "nombre": "R.E.P.O.",
+        "rol": "R.E.P.O.",
+        "canal": "repo",
+        "emoji": "🤖",
+        "aliases": ["repo", "r.e.p.o", "r.e.p.o."],
+    },
+    "minecraft": {
+        "nombre": "Minecraft",
+        "rol": "Minecraft",
+        "canal": "minecraft",
+        "emoji": "⛏️",
+        "aliases": ["minecraft", "mc", "maincra"],
+    },
+    "valorant": {
+        "nombre": "Valorant",
+        "rol": "Valorant",
+        "canal": "valorant",
+        "emoji": "🎯",
+        "aliases": ["valorant", "valo"],
+    },
+    "amongus": {
+        "nombre": "Among Us",
+        "rol": "Among Us",
+        "canal": "amongus",
+        "emoji": "🚀",
+        "aliases": ["amongus", "among us", "among"],
+    },
+    "phasmophobia": {
+        "nombre": "Phasmophobia",
+        "rol": "Phasmophobia",
+        "canal": "phasmofobia",
+        "emoji": "👻",
+        "aliases": ["phasmophobia", "phasmofobia", "phasmo"],
+    },
+    "lol": {
+        "nombre": "LoL",
+        "rol": "LoL",
+        "canal": "lol",
+        "emoji": "⚔️",
+        "aliases": ["lol", "league of legends", "league"],
+    },
+    "deadbydaylight": {
+        "nombre": "Dead by Daylight",
+        "rol": "Dead by Daylight",
+        "canal": "deadbydaylight",
+        "emoji": "🔪",
+        "aliases": ["deadbydaylight", "dead by daylight", "dbd"],
     },
 }
 
 COOLDOWN_USUARIO = {}
 COOLDOWN_JUEGO = {}
 
-# --- SERVIDOR WEB PARA RENDER ---
+# ==========================================================
+# SERVIDOR WEB FLASK PARA RENDER
+# ==========================================================
 app = Flask(__name__)
 
 
 @app.route("/")
 def home():
-    return "CharletaBot activo y funcionando correctamente."
+    return "CharletaBot activo y funcionando.", 200
 
 
 def iniciar_flask():
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
+    puerto = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=puerto, debug=False, use_reloader=False)
 
 
-# --- BOT DISCORD ---
+# ==========================================================
+# CONFIGURACIÓN DEL BOT DE DISCORD
+# ==========================================================
 intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
@@ -108,8 +156,10 @@ intents.voice_states = True
 bot = commands.Bot(command_prefix="!", intents=intents, help_command=None)
 
 
-# --- UTILIDADES FIVEM ---
-def consultar_servidor_fivem(cfx_id: str):
+# ==========================================================
+# UTILIDADES FIVEM Y REINICIOS
+# ==========================================================
+def consultar_api_fivem(cfx_id: str):
     if not cfx_id:
         return {"online": False}
     url = f"https://servers-frontend.fivem.net/api/servers/single/{cfx_id}"
@@ -165,105 +215,110 @@ def calcular_proximo_reinicio(lista_horas):
     return f"{hora_txt} (en {horas}h {mins}m)"
 
 
-def construir_embed_servidor(nombre_srv: str, info: dict, datos_vivo: dict):
-    url_join = info.get("url") or info.get("url_join") or "https://cfx.re"
-    connect_cmd = info.get("connect") or f"connect {url_join}"
+def construir_embed_servidor(nombre: str, info: dict, api_data: dict):
     color = info.get("color") or 0x2ECC71
-    reins = info.get("reinicios", [])
-    prox_rein = calcular_proximo_reinicio(reins) or "Sin reinicios programados"
+    url_join = info.get("url") or info.get("url_join") or "https://cfx.re"
+    connect_cmd = info.get("connect") or f"connect {url_join.replace('https://', '')}"
+    reinicios = info.get("reinicios", [])
+    prox = calcular_proximo_reinicio(reinicios)
 
     embed = discord.Embed(
-        title=f"🎮 {nombre_srv}",
+        title=f"🎮 {nombre}",
         description="Conéctate rápido usando el botón verde o copiando el comando F8.",
         color=color,
     )
-    if datos_vivo and datos_vivo.get("online"):
-        jug = datos_vivo.get("jugadores", 0)
-        mx = datos_vivo.get("max", 0)
-        cola = datos_vivo.get("cola", "0")
-        estado_txt = f"🟢 **Online** (`{jug}/{mx}` jugadores)"
-        if str(cola) != "0" and str(cola).strip():
-            estado_txt += f" • ⏳ Cola: `{cola}`"
+    if api_data and api_data.get("online"):
+        embed.add_field(
+            name="📡 Estado",
+            value=f"🟢 **Online** (`{api_data.get('jugadores', 0)}/{api_data.get('max', 0)}`)",
+            inline=True,
+        )
+        embed.add_field(
+            name="⏳ Cola",
+            value=f"`{api_data.get('cola', '0')}` en espera",
+            inline=True,
+        )
     else:
-        estado_txt = "🔴 **Offline / No disponible en API**"
+        embed.add_field(name="📡 Estado", value="🔴 **Offline / Sin respuesta**", inline=True)
 
-    embed.add_field(name="Estado en vivo", value=estado_txt, inline=False)
-    embed.add_field(name="Consola F8", value=f"```\n{connect_cmd}\n```", inline=False)
-    embed.add_field(name="Próximo reinicio", value=f"⏰ {prox_rein}", inline=False)
+    if reinicios:
+        horas_txt = " • ".join(f"`{h}`" for h in reinicios)
+        embed.add_field(
+            name="⏰ Reinicios (Hora ES)",
+            value=f"{horas_txt}\n🔜 **Próximo:** {prox}",
+            inline=False,
+        )
+
+    embed.add_field(name="💻 Comando F8", value=f"```{connect_cmd}```", inline=False)
     if info.get("logo"):
         embed.set_thumbnail(url=info["logo"])
-    embed.set_footer(text="CHARLETA⭐ • FiveM Connect")
+    embed.set_footer(text="CHARLETA⭐ • FiveM Status")
     return embed
 
 
-# --- VISTAS DE IP FIVEM ---
-class SelectServidorView(discord.ui.View):
+# ==========================================================
+# VISTAS INTERACTIVAS: IP DE SERVIDORES Y ROLES DE JUEGOS
+# ==========================================================
+class SelectorServidorView(discord.ui.View):
     def __init__(self, author_id: int):
         super().__init__(timeout=180)
         self.author_id = author_id
         opciones = []
         for nombre, info in list(SERVIDORES_FIVEM.items())[:25]:
-            opciones.append(
-                discord.SelectOption(
-                    label=nombre,
-                    value=nombre,
-                    description=info.get("connect", "Conectar al servidor")[:95],
-                    emoji="🚓",
-                )
+            reins = info.get("reinicios", [])
+            desc = f"Reinicios: {', '.join(reins)}" if reins else "Pulsa para ver IP y estado en vivo"
+            opciones.append(discord.SelectOption(label=nombre, description=desc[:100], emoji="🎮"))
+        if opciones:
+            select = discord.ui.Select(
+                placeholder="Elige un servidor de FiveM...",
+                min_values=1,
+                max_values=1,
+                options=opciones,
             )
-        select = discord.ui.Select(
-            placeholder="Elige un servidor de FiveM...",
-            min_values=1,
-            max_values=1,
-            options=opciones,
-        )
-        select.callback = self.on_select
-        self.add_item(select)
+            select.callback = self.on_select
+            self.add_item(select)
 
     async def on_select(self, interaction: discord.Interaction):
         if interaction.user.id != self.author_id:
-            await interaction.response.send_message(
-                "❌ Este menú lo abrió otro usuario. Escribe `ip` para abrir el tuyo.",
-                ephemeral=True,
-            )
+            await interaction.response.send_message("❌ Escribe `ip` tú mismo para abrir tu propio selector.", ephemeral=True)
             return
 
-        seleccionado = interaction.data["values"][0]
-        info = SERVIDORES_FIVEM.get(seleccionado)
+        nombre = interaction.data["values"][0]
+        info = SERVIDORES_FIVEM.get(nombre)
         if not info:
-            await interaction.response.send_message("❌ Ese servidor ya no está disponible.", ephemeral=True)
+            await interaction.response.send_message("❌ Ese servidor ya no está en la lista.", ephemeral=True)
             return
 
         await interaction.response.defer()
-        datos_vivo = await asyncio.to_thread(consultar_servidor_fivem, info.get("cfx_id", ""))
-        embed = construir_embed_servidor(seleccionado, info, datos_vivo)
+        api_data = await asyncio.to_thread(consultar_api_fivem, info.get("cfx_id", ""))
+        embed = construir_embed_servidor(nombre, info, api_data)
 
-        vista_conectar = SelectServidorView(self.author_id)
-        url_btn = info.get("url") or info.get("url_join") or "https://cfx.re"
-        if url_btn.startswith("http"):
-            vista_conectar.add_item(
-                discord.ui.Button(
-                    label=f"Entrar a {seleccionado}",
-                    style=discord.ButtonStyle.link,
-                    url=url_btn,
-                    emoji="🚀",
-                )
+        url_join = info.get("url") or info.get("url_join") or "https://cfx.re"
+        if not url_join.startswith("http"):
+            url_join = f"https://{url_join}"
+
+        vista_conectar = discord.ui.View(timeout=180)
+        vista_conectar.add_item(
+            discord.ui.Button(
+                label=f"Conectar a {nombre}",
+                emoji="🟢",
+                style=discord.ButtonStyle.link,
+                url=url_join,
             )
-
+        )
         await interaction.edit_original_response(embed=embed, view=vista_conectar)
 
 
-# --- VISTA PERMANENTE DE ROLES DE JUEGOS ---
-class BotonRolJuego(discord.ui.Button):
-    def __init__(self, nombre_rol: str, emoji_str: str):
-        slug = re.sub(r"[^a-z0-9]", "_", nombre_rol.lower())
+class BotonJuego(discord.ui.Button):
+    def __init__(self, clave: str, datos: dict):
         super().__init__(
-            label=nombre_rol,
-            emoji=emoji_str,
+            label=datos["nombre"],
+            emoji=datos["emoji"],
             style=discord.ButtonStyle.secondary,
-            custom_id=f"rol_juego_{slug}",
+            custom_id=f"rol_juego_{clave}",
         )
-        self.nombre_rol = nombre_rol
+        self.clave = clave
+        self.datos = datos
 
     async def callback(self, interaction: discord.Interaction):
         guild = interaction.guild
@@ -271,53 +326,77 @@ class BotonRolJuego(discord.ui.Button):
         if not guild or not isinstance(member, discord.Member):
             return
 
-        rol = discord.utils.get(guild.roles, name=self.nombre_rol)
+        nombre_rol = self.datos["rol"]
+        rol = discord.utils.get(guild.roles, name=nombre_rol)
         if rol is None:
             try:
                 rol = await guild.create_role(
-                    name=self.nombre_rol,
+                    name=nombre_rol,
                     mentionable=True,
-                    reason="Rol de juego creado desde panel !roles",
+                    reason="Rol de juego automático CharletaBot",
                 )
             except Exception:
                 await interaction.response.send_message(
-                    f"❌ No tengo permisos para crear el rol **{self.nombre_rol}**.",
+                    f"❌ No tengo permisos para crear el rol **{nombre_rol}**.",
                     ephemeral=True,
                 )
                 return
 
-        try:
-            if rol in member.roles:
-                await member.remove_roles(rol, reason="Auto-rol desactivado en #rangos")
+        if rol in member.roles:
+            try:
+                await member.remove_roles(rol, reason="Auto-rol juego quitado")
                 await interaction.response.send_message(
-                    f"➖ Se te ha quitado el rol **{self.nombre_rol}**.",
+                    f"➖ Se te ha quitado el rol **{rol.name}**.",
                     ephemeral=True,
                 )
-            else:
-                await member.add_roles(rol, reason="Auto-rol activado en #rangos")
+            except Exception:
                 await interaction.response.send_message(
-                    f"✅ Se te ha asignado el rol **{self.nombre_rol}**.",
+                    "❌ No pude quitarte el rol (revisa que mi rol esté por encima).",
                     ephemeral=True,
                 )
-        except Exception:
-            await interaction.response.send_message(
-                "❌ No pude modificar ese rol (comprueba que el rol del bot esté por encima).",
-                ephemeral=True,
-            )
+        else:
+            try:
+                await member.add_roles(rol, reason="Auto-rol juego añadido")
+                await interaction.response.send_message(
+                    f"✅ Se te ha asignado el rol **{rol.name}**.",
+                    ephemeral=True,
+                )
+            except Exception:
+                await interaction.response.send_message(
+                    "❌ No pude darte el rol (revisa que mi rol esté por encima).",
+                    ephemeral=True,
+                )
 
 
 class RolesJuegosView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-        for nombre_rol, emoji_str in LISTA_ROLES_PANEL:
-            self.add_item(BotonRolJuego(nombre_rol, emoji_str))
+        for clave, datos in JUEGOS.items():
+            self.add_item(BotonJuego(clave, datos))
 
 
-# --- EVENTOS DEL BOT ---
+# ==========================================================
+# EVENTOS DE ARRANQUE Y MENSAJES
+# ==========================================================
 @bot.event
 async def on_ready():
     bot.add_view(RolesJuegosView())
     print(f"✅ Bot conectado como {bot.user} (ID: {bot.user.id})")
+
+
+def _buscar_juego(texto: str):
+    q = texto.strip().lower()
+    if not q:
+        return None, None
+    for clave, datos in JUEGOS.items():
+        if q == clave or q == datos["nombre"].lower() or q == datos["canal"].lower():
+            return clave, datos
+        if q in datos.get("aliases", []):
+            return clave, datos
+    for clave, datos in JUEGOS.items():
+        if q in datos["nombre"].lower() or q in datos["canal"].lower():
+            return clave, datos
+    return None, None
 
 
 @bot.event
@@ -326,16 +405,17 @@ async def on_message(message: discord.Message):
         return
 
     contenido = (message.content or "").strip()
-    contenido_lower = contenido.lower()
+    low = contenido.lower()
 
-    # --- COMANDOS PRIVADOS POR MENSAJE DIRECTO (MD) ---
+    # ======================================================
+    # COMANDOS PRIVADOS POR MENSAJE DIRECTO (SOLO OWNER_ID)
+    # ======================================================
     if message.guild is None:
         if message.author.id == OWNER_ID:
             partes = contenido.split()
-            cmd_md = partes[0].lower() if partes else ""
+            cmd = partes[0].lower() if partes else ""
 
-            # !suspense (quita aislamiento activo en el servidor sin texto de motivo)
-            if cmd_md == "!suspense":
+            if cmd == "!suspense":
                 quitado_en = []
                 for g in bot.guilds:
                     m = g.get_member(OWNER_ID)
@@ -352,209 +432,152 @@ async def on_message(message: discord.Message):
                             await message.channel.send(f"❌ Error en **{g.name}**: `{e}`")
                             return
                 if quitado_en:
-                    aviso = await message.channel.send(f"✅ Aislamiento quitado en **{', '.join(quitado_en)}**.")
-                else:
-                    aviso = await message.channel.send("ℹ️ No tienes ningún aislamiento activo ahora mismo.")
-                await asyncio.sleep(4)
-                try:
-                    await aviso.delete()
-                except Exception:
-                    pass
-                return
-
-            # !ban <ID> [motivo]
-            if cmd_md == "!ban" and len(partes) >= 2:
-                try:
-                    target_id = int(re.sub(r"[^0-9]", "", partes[1]))
-                except Exception:
-                    await message.channel.send("❌ ID numérica no válida.")
-                    return
-                motivo = " ".join(partes[2:]) if len(partes) > 2 else "Sanción administrativa"
-                baneado_en = []
-                for g in bot.guilds:
-                    yo = g.get_member(OWNER_ID)
-                    if not yo or not yo.guild_permissions.administrator:
-                        continue
+                    aviso = await message.channel.send(f"✅ Listo en **{', '.join(quitado_en)}**.")
+                    await asyncio.sleep(3)
                     try:
-                        await g.ban(discord.Object(id=target_id), reason=motivo)
-                        baneado_en.append(g.name)
-                    except Exception as e:
-                        await message.channel.send(f"❌ No pude banear en **{g.name}**: `{e}`")
-                        return
-                if baneado_en:
-                    await message.channel.send(f"🔨 Usuario `{target_id}` baneado en **{', '.join(baneado_en)}**.")
+                        await aviso.delete()
+                    except Exception:
+                        pass
                 else:
-                    await message.channel.send("❌ No se encontró servidor válido donde tengas permisos.")
+                    await message.channel.send("ℹ️ No tienes ningún aislamiento activo.")
                 return
 
-            # !unban <ID>
-            if cmd_md == "!unban" and len(partes) >= 2:
-                try:
-                    target_id = int(re.sub(r"[^0-9]", "", partes[1]))
-                except Exception:
-                    await message.channel.send("❌ ID numérica no válida.")
+            if cmd in ("!ban", "!unban", "!kick"):
+                if len(partes) < 2 or not partes[1].isdigit():
+                    await message.channel.send(f"⚠️ Uso: `{cmd} <ID_NUMERICA> [motivo]`")
                     return
-                desbaneado_en = []
-                for g in bot.guilds:
-                    yo = g.get_member(OWNER_ID)
-                    if not yo or not yo.guild_permissions.administrator:
-                        continue
-                    try:
-                        await g.unban(discord.Object(id=target_id), reason="Desbaneo administrativo")
-                        desbaneado_en.append(g.name)
-                    except Exception as e:
-                        await message.channel.send(f"❌ No pude desbanear en **{g.name}**: `{e}`")
-                        return
-                if desbaneado_en:
-                    await message.channel.send(f"✅ Usuario `{target_id}` desbaneado en **{', '.join(desbaneado_en)}**.")
-                else:
-                    await message.channel.send("❌ No se encontró servidor válido.")
-                return
+                target_id = int(partes[1])
+                motivo = " ".join(partes[2:]) if len(partes) > 2 else "Acción ejecutada por administración"
 
-            # !kick <ID> [motivo]
-            if cmd_md == "!kick" and len(partes) >= 2:
-                try:
-                    target_id = int(re.sub(r"[^0-9]", "", partes[1]))
-                except Exception:
-                    await message.channel.send("❌ ID numérica no válida.")
-                    return
-                motivo = " ".join(partes[2:]) if len(partes) > 2 else "Expulsión administrativa"
-                expulsado_en = []
+                ejecutado = False
                 for g in bot.guilds:
                     yo = g.get_member(OWNER_ID)
-                    if not yo or not yo.guild_permissions.administrator:
-                        continue
-                    m = g.get_member(target_id)
-                    if m is None:
+                    if yo is None:
                         try:
-                            m = await g.fetch_member(target_id)
+                            yo = await g.fetch_member(OWNER_ID)
                         except Exception:
-                            m = None
-                    if m:
-                        try:
-                            await m.kick(reason=motivo)
-                            expulsado_en.append(g.name)
-                        except Exception as e:
-                            await message.channel.send(f"❌ No pude expulsar en **{g.name}**: `{e}`")
-                            return
-                if expulsado_en:
-                    await message.channel.send(f"👢 Usuario `{target_id}` expulsado de **{', '.join(expulsado_en)}**.")
-                else:
-                    await message.channel.send("❌ Ese usuario no está dentro del servidor.")
+                            yo = None
+                    if not yo or not yo.guild_permissions.administrator:
+                        continue
+
+                    try:
+                        if cmd == "!ban":
+                            await g.ban(discord.Object(id=target_id), reason=motivo, delete_message_days=0)
+                            await message.channel.send(f"🔨 Usuario `{target_id}` baneado en **{g.name}**.")
+                            ejecutado = True
+                        elif cmd == "!unban":
+                            await g.unban(discord.Object(id=target_id), reason=motivo)
+                            await message.channel.send(f"🔓 Usuario `{target_id}` desbaneado en **{g.name}**.")
+                            ejecutado = True
+                        elif cmd == "!kick":
+                            m_target = g.get_member(target_id) or await g.fetch_member(target_id)
+                            await m_target.kick(reason=motivo)
+                            await message.channel.send(f"👢 Usuario **{m_target}** (`{target_id}`) expulsado de **{g.name}**.")
+                            ejecutado = True
+                    except Exception as e:
+                        await message.channel.send(f"❌ Error en **{g.name}**: `{e}`")
+                        return
+
+                if not ejecutado:
+                    await message.channel.send("❌ No se pudo ejecutar (comprueba que sigues dentro del servidor con permisos).")
                 return
         return
 
-    # --- COMANDO SIN PREFIJO: ip ---
-    if contenido_lower == "ip":
+    # ======================================================
+    # COMANDOS SIN PREFIJO EN EL SERVIDOR: ip / jugar
+    # ======================================================
+    if low == "ip":
         if not SERVIDORES_FIVEM:
-            await message.channel.send("⚠️ No hay servidores de FiveM configurados.")
+            await message.channel.send("⚠️ No hay servidores configurados ahora mismo.")
             return
         embed = discord.Embed(
-            title="🌐 CONEXIÓN RÁPIDA — SERVIDORES FIVEM",
-            description="Selecciona un servidor en el desplegable de abajo para ver su estado en vivo, cola y botón directo.",
-            color=0x3498DB,
+            title="🌐 CONEXIÓN A SERVIDORES FIVEM",
+            description="Selecciona un servidor en el menú desplegable de abajo para ver su estado en vivo, cola, horarios de reinicio y botón de conexión directa.",
+            color=0x5865F2,
         )
-        await message.channel.send(embed=embed, view=SelectServidorView(message.author.id))
+        await message.channel.send(embed=embed, view=SelectorServidorView(message.author.id))
         return
 
-    # --- COMANDO SIN PREFIJO: jugar <juego> ---
-    if contenido_lower == "jugar" or contenido_lower.startswith("jugar "):
-        partes = contenido.split(maxsplit=1)
-        if len(partes) < 2:
-            lista_disp = ", ".join(sorted({v["nombre"] for v in JUEGOS.values()}))
-            aviso = await message.channel.send(
-                f"🎮 Usa `jugar <juego>`. Disponibles: **{lista_disp}**."
-            )
-            await asyncio.sleep(6)
-            try:
-                await aviso.delete()
-            except Exception:
-                pass
+    if low == "jugar" or low.startswith("jugar "):
+        arg_juego = contenido[5:].strip()
+        if not arg_juego:
+            lista = ", ".join(f"`{d['nombre']}`" for d in JUEGOS.values())
+            await message.channel.send(f"🎮 Usa **`jugar <juego>`**. Disponibles: {lista}")
             return
 
-        clave_raw = partes[1].strip().lower()
-        juego_info = None
-        for k, v in JUEGOS.items():
-            if k == clave_raw or v["nombre"].lower() == clave_raw or clave_raw in v["nombre"].lower():
-                juego_info = v
-                break
-
-        if not juego_info:
-            aviso = await message.channel.send(f"❌ No reconozco el juego `{partes[1]}`.")
-            await asyncio.sleep(5)
-            try:
-                await aviso.delete()
-            except Exception:
-                pass
+        clave, datos = _buscar_juego(arg_juego)
+        if not datos:
+            lista = ", ".join(f"`{d['nombre']}`" for d in JUEGOS.values())
+            await message.channel.send(f"❌ No reconozco ese juego. Disponibles: {lista}")
             return
 
-        ahora = time.time()
+        ahora = datetime.datetime.now(datetime.timezone.utc).timestamp()
         uid = message.author.id
-        nombre_juego = juego_info["nombre"]
 
-        ultimo_u = COOLDOWN_USUARIO.get(uid, 0)
-        if ahora - ultimo_u < 90:
-            restante = int(90 - (ahora - ultimo_u))
-            aviso = await message.channel.send(
-                f"⏳ {message.author.mention}, espera **{restante}s** antes de volver a lanzar un aviso."
+        # Cooldown individual por usuario: 90 segundos
+        ult_user = COOLDOWN_USUARIO.get(uid, 0)
+        if ahora - ult_user < 90:
+            restante = int(90 - (ahora - ult_user))
+            await message.channel.send(
+                f"⏳ {message.author.mention}, espera **{restante}s** antes de volver a usar `jugar`.",
+                delete_after=6,
             )
-            await asyncio.sleep(4)
-            try:
-                await aviso.delete()
-            except Exception:
-                pass
             return
 
-        reg_j = COOLDOWN_JUEGO.get(nombre_juego, {"usos": 0, "bloqueo_hasta": 0})
-        if ahora < reg_j.get("bloqueo_hasta", 0):
-            restante_min = int((reg_j["bloqueo_hasta"] - ahora) // 60) + 1
-            aviso = await message.channel.send(
-                f"⏳ El aviso para **{nombre_juego}** está en enfriamiento. Vuelve a intentarlo en **{restante_min} min**."
+        # Cooldown por juego: máximo 2 avisos, luego 10 minutos (600s)
+        reg_juego = COOLDOWN_JUEGO.get(clave, {"count": 0, "until": 0})
+        if reg_juego["until"] > ahora:
+            mins = int((reg_juego["until"] - ahora) // 60) + 1
+            await message.channel.send(
+                f"⏳ El aviso para **{datos['nombre']}** está en enfriamiento. Vuelve a intentarlo en **{mins} min**.",
+                delete_after=8,
             )
-            await asyncio.sleep(5)
-            try:
-                await aviso.delete()
-            except Exception:
-                pass
             return
 
+        guild = message.guild
         canal_destino = None
-        for ch in message.guild.text_channels:
-            if juego_info["canal"] in ch.name.lower():
+        slug_objetivo = datos["canal"].lower()
+        for ch in guild.text_channels:
+            nombre_limpio = re.sub(r"[^a-z0-9]", "", ch.name.lower())
+            if slug_objetivo in nombre_limpio:
                 canal_destino = ch
                 break
         if canal_destino is None:
             canal_destino = message.channel
 
-        rol_juego = discord.utils.get(message.guild.roles, name=juego_info["rol"])
-        mencion_rol = rol_juego.mention if rol_juego else f"**@{juego_info['rol']}**"
+        rol = discord.utils.get(guild.roles, name=datos["rol"])
+        mencion_rol = rol.mention if rol else f"**@{datos['rol']}**"
 
         COOLDOWN_USUARIO[uid] = ahora
-        usos_act = reg_j.get("usos", 0) + 1
-        if usos_act >= 2:
-            COOLDOWN_JUEGO[nombre_juego] = {"usos": 0, "bloqueo_hasta": ahora + 600}
+        nuevo_count = reg_juego["count"] + 1
+        if nuevo_count >= 2:
+            COOLDOWN_JUEGO[clave] = {"count": 0, "until": ahora + 600}
         else:
-            COOLDOWN_JUEGO[nombre_juego] = {"usos": usos_act, "bloqueo_hasta": 0}
+            COOLDOWN_JUEGO[clave] = {"count": nuevo_count, "until": 0}
 
         embed_jugar = discord.Embed(
-            title=f"{juego_info['emoji']} ¡PARTIDA DE {nombre_juego.upper()}!",
-            description=f"{message.author.mention} está buscando gente para jugar a **{nombre_juego}**.\n¡Únete a llamada!",
+            title=f"{datos['emoji']} ¡SE BUSCA GENTE PARA {datos['nombre'].upper()}!",
+            description=f"{message.author.mention} está buscando gente para echar unas partidas a **{datos['nombre']}**.",
             color=0x2ECC71,
         )
-        await canal_destino.send(content=mencion_rol, embed=embed_jugar)
+        await canal_destino.send(
+            content=mencion_rol,
+            embed=embed_jugar,
+            allowed_mentions=discord.AllowedMentions(roles=True),
+        )
         if canal_destino.id != message.channel.id:
-            conf = await message.channel.send(f"✅ Aviso enviado en {canal_destino.mention}.")
-            await asyncio.sleep(4)
-            try:
-                await conf.delete()
-            except Exception:
-                pass
+            await message.channel.send(
+                f"✅ Aviso enviado en {canal_destino.mention} para **{datos['nombre']}**.",
+                delete_after=6,
+            )
         return
 
     await bot.process_commands(message)
 
 
-# --- COMANDOS CON PREFIJO ! ---
+# ==========================================================
+# COMANDOS CON PREFIJO !
+# ==========================================================
 @bot.command(name="roles")
 @commands.has_permissions(administrator=True)
 async def cmd_roles(ctx):
@@ -566,78 +589,95 @@ async def cmd_roles(ctx):
     embed = discord.Embed(
         title="🎮 SELECCIÓN DE ROLES DE JUEGOS",
         description=(
-            "Pulsa los botones de abajo para ponerte o quitarte el rol de tus juegos favoritos.\n"
+            "Pulsa en los botones de abajo para **poner o quitar** el rol de cada juego.\n"
             "Así recibirás aviso cuando alguien busque gente con `jugar <juego>`."
         ),
         color=0x5865F2,
     )
-    for nombre_rol, emoji_str in LISTA_ROLES_PANEL:
-        embed.add_field(name=f"{emoji_str} {nombre_rol}", value="Pulsa el botón inferior", inline=True)
     embed.set_footer(text="CHARLETA⭐ • Sistema de Auto-Roles")
-
     await ctx.send(embed=embed, view=RolesJuegosView())
 
 
 @bot.command(name="estado")
 async def cmd_estado(ctx):
     if not SERVIDORES_FIVEM:
-        await ctx.send("⚠️ No hay servidores de FiveM configurados.")
+        await ctx.send("⚠️ No hay servidores configurados.")
         return
 
     embed = discord.Embed(
-        title="📊 ESTADO EN VIVO — SERVIDORES FIVEM",
-        color=0x2ECC71,
+        title="📡 ESTADO EN VIVO — SERVIDORES FIVEM",
+        color=0x3498DB,
     )
     for nombre, info in SERVIDORES_FIVEM.items():
-        datos = await asyncio.to_thread(consultar_servidor_fivem, info.get("cfx_id", ""))
-        if datos.get("online"):
-            jug = datos.get("jugadores", 0)
-            mx = datos.get("max", 0)
-            cola = datos.get("cola", "0")
-            txt = f"🟢 **Online** — `{jug}/{mx}` jugadores"
-            if str(cola) != "0" and str(cola).strip():
-                txt += f" (Cola: `{cola}`)"
+        api_data = await asyncio.to_thread(consultar_api_fivem, info.get("cfx_id", ""))
+        if api_data and api_data.get("online"):
+            val = (
+                f"🟢 **Online** — `{api_data.get('jugadores', 0)}/{api_data.get('max', 0)}` jugadores\n"
+                f"⏳ **Cola:** `{api_data.get('cola', '0')}` • 💻 `{info.get('connect', '')}`"
+            )
         else:
-            txt = "🔴 **Offline / No disponible**"
-        embed.add_field(name=f"🔹 {nombre}", value=txt, inline=False)
+            val = f"🔴 **Offline / Sin respuesta**\n💻 `{info.get('connect', '')}`"
+        embed.add_field(name=f"🎮 {nombre}", value=val, inline=False)
 
     await ctx.send(embed=embed)
 
 
 @bot.command(name="reinicios")
-async def cmd_reinicios(ctx, modo: str = ""):
+async def cmd_reinicios(ctx, accion: str = ""):
+    if accion.lower().strip() == "editar":
+        if not ctx.author.guild_permissions.administrator:
+            await ctx.send("❌ Solo administradores pueden actualizar el canal de reinicios.", delete_after=5)
+            return
+        try:
+            await ctx.message.delete()
+        except Exception:
+            pass
+
+        canal = bot.get_channel(CANAL_REINICIOS_ID)
+        if canal is None:
+            try:
+                canal = await bot.fetch_channel(CANAL_REINICIOS_ID)
+            except Exception:
+                await ctx.send("❌ No encuentro el canal de reinicios.", delete_after=5)
+                return
+
+        embed = discord.Embed(
+            title="⏰ HORARIOS DE REINICIO - FIVEM",
+            description="Horarios oficiales en hora española (`Europe/Madrid`).\nConsulta la cuenta atrás en vivo con `!reinicios`.",
+            color=0xF1C40F,
+        )
+        for nombre, info in SERVIDORES_FIVEM.items():
+            reins = info.get("reinicios", [])
+            if reins:
+                prox = calcular_proximo_reinicio(reins)
+                horarios_fmt = " • ".join(f"`{h}`" for h in reins)
+                val = f"🕒 **Horas:** {horarios_fmt}\n⏳ **Próximo:** {prox}"
+            else:
+                val = "🕒 **Horas:** Sin reinicios programados"
+            embed.add_field(name=f"🔹 {nombre}", value=val, inline=False)
+
+        async for msg in canal.history(limit=15):
+            if msg.author == bot.user and msg.embeds:
+                await msg.edit(embed=embed)
+                await ctx.send("✅ Tabla de reinicios actualizada.", delete_after=5)
+                return
+        await canal.send(embed=embed)
+        await ctx.send("✅ Tabla de reinicios publicada.", delete_after=5)
+        return
+
     embed = discord.Embed(
-        title="⏰ HORARIOS DE REINICIO — FIVEM",
-        description="Horarios oficiales en hora española (`Europe/Madrid`).",
+        title="⏰ CUENTA ATRÁS DE REINICIOS (HORA ESPAÑOLA)",
         color=0xF1C40F,
     )
     for nombre, info in SERVIDORES_FIVEM.items():
         reins = info.get("reinicios", [])
         if reins:
             prox = calcular_proximo_reinicio(reins)
-            horas_fmt = " • ".join(f"`{h}`" for h in reins)
-            val = f"🕒 **Horas:** {horas_fmt}\n⏳ **Próximo:** {prox}"
+            horarios_fmt = " • ".join(f"`{h}`" for h in reins)
+            val = f"🕒 **Horas:** {horarios_fmt}\n🔜 **Próximo:** {prox}"
         else:
-            val = "🕒 **Horas:** Sin reinicios programados"
-        embed.add_field(name=f"🔹 {nombre}", value=val, inline=False)
-
-    if modo.lower().strip() == "editar":
-        if not ctx.author.guild_permissions.administrator:
-            await ctx.send("❌ Solo administradores pueden actualizar el canal fijo.", delete_after=4)
-            return
-        try:
-            await ctx.message.delete()
-        except Exception:
-            pass
-        canal = bot.get_channel(CANAL_REINICIOS_ID) or await bot.fetch_channel(CANAL_REINICIOS_ID)
-        async for msg in canal.history(limit=15):
-            if msg.author == bot.user and msg.embeds:
-                await msg.edit(embed=embed)
-                await ctx.send("✅ Canal `#reinicios-fivem` actualizado.", delete_after=4)
-                return
-        await canal.send(embed=embed)
-        await ctx.send("✅ Tabla publicada en `#reinicios-fivem`.", delete_after=4)
-        return
+            val = "Sin reinicios programados."
+        embed.add_field(name=f"🎮 {nombre}", value=val, inline=False)
 
     await ctx.send(embed=embed)
 
@@ -651,7 +691,7 @@ async def cmd_resetcd(ctx):
         await ctx.message.delete()
     except Exception:
         pass
-    await ctx.send("✅ Cooldowns del comando `jugar` reseteados.", delete_after=4)
+    await ctx.send("✅ Cooldowns de `jugar` reseteados.", delete_after=5)
 
 
 @bot.command(name="codigo")
@@ -661,36 +701,64 @@ async def cmd_codigo(ctx):
         await ctx.message.delete()
     except Exception:
         pass
-    guia = (
-        "**📋 GUÍA RÁPIDA DE COMANDOS — CHARLETA⭐**\n"
-        "• `ip` → Abre el menú desplegable para conectarte a los servidores FiveM.\n"
-        "• `!estado` → Consulta jugadores y cola en vivo.\n"
-        "• `!reinicios` → Consulta horarios y cuenta atrás del próximo reinicio.\n"
-        "• `jugar <juego>` → Avisa al rol del juego en su canal dedicado."
+
+    guia_juegos = (
+        "**🎮 GUÍA DE CANALES DE JUEGOS**\n"
+        "• Usa `jugar <juego>` (ej. `jugar fivem`, `jugar valorant`, `jugar repo`) para avisar a la gente con ese rol.\n"
+        "• Consigue tus roles en `#🌈｜rangos`."
     )
-    await ctx.send(guia)
+    guia_fivem = (
+        "**🚓 GUÍA FIVEM — CHARLETA⭐**\n"
+        "• Escribe `ip` para desplegar los servidores y conectarte en 1 clic.\n"
+        "• Escribe `!estado` para ver jugadores y cola en vivo.\n"
+        "• Escribe `!reinicios` para ver cuánto falta para el próximo reinicio."
+    )
+    guia_voz = (
+        "**🔊 GUÍA DE CUEVAS DE VOZ**\n"
+        "• Entra en **➕ Crear Cueva** para generar tu sala privada temporal.\n"
+        "• Cuando todos salgan de la sala, se borrará automáticamente."
+    )
+    await ctx.send(f"```md\n{guia_juegos}\n```\n```md\n{guia_fivem}\n```\n```md\n{guia_voz}\n```")
 
 
-# --- CONECTORES OPCIONALES DE MÓDULOS EXTERNOS ---
+# ==========================================================
+# CARGA DE MÓDULOS OPCIONALES (IA Y SUSTO)
+# ==========================================================
 try:
     import ia_charleta
-    ia_charleta.registrar_ia(bot, servidores_fivem=SERVIDORES_FIVEM)
+    ia_charleta.registrar_ia(
+        bot,
+        servidores_fivem=SERVIDORES_FIVEM,
+        juegos=JUEGOS,
+        cooldown_usuario=COOLDOWN_USUARIO,
+        cooldown_juego=COOLDOWN_JUEGO,
+    )
     print("✅ Módulo ia_charleta cargado correctamente.")
+except ImportError:
+    print("ℹ️ Módulo ia_charleta no encontrado (modo sin IA).")
 except Exception as e:
-    print(f"⚠️ Módulo ia_charleta no cargado: {e}")
+    print(f"⚠️ Error cargando ia_charleta: {e}")
 
 try:
     import susto_charleta
     susto_charleta.registrar_susto(bot)
     print("✅ Módulo susto_charleta cargado correctamente.")
+except ImportError:
+    print("ℹ️ Módulo susto_charleta no encontrado.")
 except Exception as e:
-    print(f"⚠️ Módulo susto_charleta no cargado: {e}")
+    print(f"⚠️ Error cargando susto_charleta: {e}")
 
 
+# ==========================================================
+# ARRANQUE PRINCIPAL
+# ==========================================================
 if __name__ == "__main__":
     t = threading.Thread(target=iniciar_flask, daemon=True)
     t.start()
-    if not TOKEN:
-        print("❌ ERROR: Falta la variable de entorno DISCORD_TOKEN.")
-    else:
-        bot.run(TOKEN)
+
+    token = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN") or os.getenv("BOT_TOKEN")
+    if not token:
+        print("❌ ERROR: Falta la variable de entorno DISCORD_TOKEN / TOKEN.")
+        sys.exit(1)
+
+    bot.run(token.strip())
