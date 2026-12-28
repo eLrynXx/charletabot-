@@ -2,7 +2,8 @@ import asyncio
 import discord
 from discord.ext import commands
 
-USUARIOS_AUTORIZADOS_SUSTO = {1476943581276147743, 722233828671881267}
+OWNER_ID = 1476943581276147743
+USUARIOS_AUTORIZADOS_SUSTO = {1476943581276147743, 933767465580777513, 722233828671881267}
 
 
 def _es_autorizado(user_id: int) -> bool:
@@ -79,9 +80,6 @@ async def _ejecutar_susto_voz(guild: discord.Guild, target: discord.Member) -> t
 
 
 def registrar_susto(bot: commands.Bot):
-    if bot.get_command("susto"):
-        return
-
     @bot.command(name="susto")
     async def cmd_susto(ctx: commands.Context, objetivo: str = ""):
         if not _es_autorizado(ctx.author.id):
@@ -113,6 +111,7 @@ def registrar_susto(bot: commands.Bot):
             await _ejecutar_susto_voz(ctx.guild, member)
             return
 
+        # Ejecución por Mensaje Directo (MD)
         encontrado = False
         for g in bot.guilds:
             member = g.get_member(target_id)
@@ -130,10 +129,50 @@ def registrar_susto(bot: commands.Bot):
         if not encontrado:
             await ctx.send("❌ Ese usuario no está conectado en ningún canal de voz ahora mismo.")
 
+    @bot.command(name="invitacion", aliases=["invi"])
+    async def cmd_invitacion(ctx: commands.Context, usos: int = 1, minutos: int = 60):
+        if ctx.author.id != OWNER_ID:
+            return
 
-def registrar_comandos_susto(bot: commands.Bot):
-    registrar_susto(bot)
+        if ctx.guild is not None:
+            try:
+                await ctx.message.delete()
+            except Exception:
+                pass
+
+        guild = ctx.guild or (bot.guilds[0] if bot.guilds else None)
+        if not guild:
+            await ctx.author.send("❌ No encontré ningún servidor activo.")
+            return
+
+        canal = next(
+            (c for c in guild.text_channels if c.permissions_for(guild.me).create_instant_invite),
+            None,
+        )
+        if not canal:
+            await ctx.author.send("❌ No tengo permiso para crear invitaciones en ningún canal.")
+            return
+
+        try:
+            invitacion = await canal.create_invite(
+                max_age=max(0, minutos * 60),
+                max_uses=max(0, usos),
+                unique=True,
+                reason="Invitación privada solicitada por el dueño",
+            )
+            usos_txt = f"{usos}" if usos > 0 else "Ilimitados"
+            tiempo_txt = f"{minutos} min" if minutos > 0 else "Nunca caduca"
+            await ctx.author.send(
+                f"🔗 **Enlace de invitación para {guild.name}:**\n{invitacion.url}\n"
+                f"*(Usos: `{usos_txt}` | Caduca en: `{tiempo_txt}`)*"
+            )
+        except Exception as e:
+            await ctx.author.send(f"❌ Error creando la invitación: `{type(e).__name__}: {e}`")
 
 
 def setup(bot: commands.Bot):
+    registrar_susto(bot)
+
+
+def registrar_comandos_susto(bot: commands.Bot):
     registrar_susto(bot)
