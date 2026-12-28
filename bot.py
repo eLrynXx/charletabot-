@@ -5,11 +5,10 @@ import json
 import time
 import asyncio
 import datetime
+from threading import Thread
 from zoneinfo import ZoneInfo
 import urllib.request
 import urllib.error
-import threading
-
 import discord
 from discord.ext import commands, tasks
 from flask import Flask
@@ -17,7 +16,8 @@ from flask import Flask
 try:
     from curl_cffi import requests as cffi_requests
     TIENE_CURL_CFFI = True
-except ImportError:
+except Exception:
+    cffi_requests = None
     TIENE_CURL_CFFI = False
 
 sys.stdout.reconfigure(line_buffering=True)
@@ -31,9 +31,7 @@ CANAL_REINICIOS_ID = 1477019801435242566
 
 NOMBRE_CAT_STATS = "[ 📊 ] ESTADÍSTICAS [ 📊 ]"
 NOMBRE_CAT_BIENVENIDOS = "[ 😁 ] BIENVENIDOS- [ 🥵 ]"
-NOMBRE_CANAL_CREAR_CUEVA = "➕ Crear Cueva"
-PREFIJO_CUEVA = "🔊・Cueva de "
-
+NOMBRE_CANAL_CREADOR_CUEVA = "➕ Crear Cueva"
 ARCHIVO_SERVIDORES = "servidores_fivem.json"
 
 SERVIDORES_DEFAULT = {
@@ -44,7 +42,7 @@ SERVIDORES_DEFAULT = {
         "connect": "connect cfx.re/join/devmyj",
         "reinicios": ["06:00", "14:00", "22:00"],
         "logo": "https://frontend.cfx-services.net/api/servers/icon/devmyj/0.png",
-        "color": 0x3498DB,
+        "color": 0x9B59B6,
     },
     "Check point": {
         "cfx_id": "33bye8",
@@ -62,7 +60,7 @@ SERVIDORES_DEFAULT = {
         "connect": "connect cfx.re/join/krkbr6",
         "reinicios": ["08:00", "16:00", "00:00"],
         "logo": "https://frontend.cfx-services.net/api/servers/icon/krkbr6/0.png",
-        "color": 0xF1C40F,
+        "color": 0xF39C12,
     },
     "FamilyRP": {
         "cfx_id": "mlr53a",
@@ -82,7 +80,7 @@ JUEGOS = [
         "emoji": "🚓",
         "rol": "FiveM",
         "canal_claves": ["fivem"],
-        "alias": ["fivem", "gta", "gtav", "rp", "roleplay"],
+        "alias": ["fivem", "gta", "gtav", "roleplay", "rp"],
     },
     {
         "id": "fortnite",
@@ -121,8 +119,8 @@ JUEGOS = [
         "nombre": "Among Us",
         "emoji": "🚀",
         "rol": "Among Us",
-        "canal_claves": ["amongus", "among-us", "among"],
-        "alias": ["amongus", "among us", "among"],
+        "canal_claves": ["amongus", "among"],
+        "alias": ["among us", "amongus", "among"],
     },
     {
         "id": "phasmophobia",
@@ -137,15 +135,15 @@ JUEGOS = [
         "nombre": "LoL",
         "emoji": "⚔️",
         "rol": "LoL",
-        "canal_claves": ["lol"],
-        "alias": ["lol", "league", "leagueoflegends", "league of legends"],
+        "canal_claves": ["lol", "league"],
+        "alias": ["lol", "league of legends", "league"],
     },
     {
         "id": "dbd",
         "nombre": "Dead by Daylight",
-        "emoji": "🔪",
+        "emoji": "🪝",
         "rol": "Dead by Daylight",
-        "canal_claves": ["deadbydaylight", "dead-by-daylight", "dbd"],
+        "canal_claves": ["deadbydaylight", "dbd"],
         "alias": ["dead by daylight", "deadbydaylight", "dbd"],
     },
 ]
@@ -173,7 +171,7 @@ def normalizar_servidor(nombre, info):
     logo = info.get("logo")
     if not logo and cfx_id:
         logo = f"https://frontend.cfx-services.net/api/servers/icon/{cfx_id}/0.png"
-    color = info.get("color") if isinstance(info.get("color"), int) else 0x2ECC71
+    color = info.get("color") or 0x2ECC71
     return {
         "cfx_id": cfx_id,
         "url": url_raw,
@@ -191,12 +189,12 @@ def cargar_servidores():
         try:
             with open(ARCHIVO_SERVIDORES, "r", encoding="utf-8") as f:
                 raw = json.load(f)
-                if isinstance(raw, dict) and raw:
-                    for k, v in raw.items():
-                        datos[k] = normalizar_servidor(k, v)
-                    return datos
-        except Exception as e:
-            print(f"⚠️ Error leyendo {ARCHIVO_SERVIDORES}: {e}")
+            if isinstance(raw, dict) and raw:
+                for k, v in raw.items():
+                    datos[k] = normalizar_servidor(k, v)
+                return datos
+        except Exception:
+            pass
     for k, v in SERVIDORES_DEFAULT.items():
         datos[k] = normalizar_servidor(k, dict(v))
     guardar_servidores(datos)
@@ -207,49 +205,11 @@ def guardar_servidores(datos):
     try:
         with open(ARCHIVO_SERVIDORES, "w", encoding="utf-8") as f:
             json.dump(datos, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print(f"⚠️ Error guardando {ARCHIVO_SERVIDORES}: {e}")
+    except Exception:
+        pass
 
 
 SERVIDORES_FIVEM = cargar_servidores()
-
-
-def buscar_clave_servidor(nombre_buscado):
-    if not nombre_buscado:
-        return None
-    objetivo = nombre_buscado.strip().lower()
-    for k in SERVIDORES_FIVEM.keys():
-        if k.lower() == objetivo:
-            return k
-    for k in SERVIDORES_FIVEM.keys():
-        if objetivo in k.lower() or k.lower() in objetivo:
-            return k
-    return None
-
-
-def extraer_datos_cfx(enlace_o_codigo):
-    texto = enlace_o_codigo.strip()
-    cfx_id = ""
-    if "cfx.re/join/" in texto:
-        cfx_id = texto.split("cfx.re/join/")[-1].strip().strip("/")
-    elif texto.lower().startswith("connect "):
-        resto = texto[8:].strip()
-        if "cfx.re/join/" in resto:
-            cfx_id = resto.split("cfx.re/join/")[-1].strip().strip("/")
-        elif re.fullmatch(r"[a-zA-Z0-9]{5,10}", resto):
-            cfx_id = resto
-        else:
-            url_join = resto if resto.startswith("http") else f"https://{resto}"
-            return "", url_join, f"connect {resto}"
-    elif re.fullmatch(r"[a-zA-Z0-9]{5,10}", texto):
-        cfx_id = texto
-    else:
-        url_join = texto if texto.startswith("http") else f"https://{texto}"
-        return "", url_join, f"connect {texto}"
-
-    url_join = f"https://cfx.re/join/{cfx_id}"
-    connect_cmd = f"connect cfx.re/join/{cfx_id}"
-    return cfx_id, url_join, connect_cmd
 
 
 def consultar_api_fivem(cfx_id):
@@ -257,77 +217,80 @@ def consultar_api_fivem(cfx_id):
         return {"online": False}
 
     api_url = f"https://servers-frontend.fivem.net/api/servers/single/{cfx_id}"
-    headers = {
+    headers_nav = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
         "Origin": "https://servers.fivem.net",
         "Referer": "https://servers.fivem.net/",
     }
 
-    # Via 1: curl_cffi impersonando Chrome
-    if TIENE_CURL_CFFI:
+    if TIENE_CURL_CFFI and cffi_requests is not None:
         try:
-            r = cffi_requests.get(api_url, headers=headers, impersonate="chrome", timeout=7)
-            if r.status_code == 200:
-                raw = r.json()
+            resp = cffi_requests.get(api_url, headers=headers_nav, impersonate="chrome", timeout=8)
+            if resp.status_code == 200:
+                raw = resp.json()
                 data = raw.get("Data", {})
                 if data:
                     clients = int(data.get("clients", 0))
                     max_clients = int(data.get("sv_maxclients", 0))
-                    hostname = re.sub(r"\^[0-9]", "", data.get("hostname", ""))
-                    vars_dict = data.get("vars", {})
-                    cola = vars_dict.get("Queue", vars_dict.get("queue", "0"))
+                    hostname = re.sub(r"\^[0-9]", "", data.get("hostname", "")).strip()
+                    vars_dict = data.get("vars", {}) or {}
+                    cola = str(vars_dict.get("Queue", vars_dict.get("queue", "0")))
                     return {
                         "online": True,
                         "jugadores": clients,
                         "max": max_clients,
-                        "cola": str(cola),
+                        "cola": cola,
                         "nombre": hostname,
                     }
         except Exception:
             pass
 
-    # Via 2: urllib directo
     try:
-        req = urllib.request.Request(api_url, headers=headers)
+        req = urllib.request.Request(api_url, headers=headers_nav)
         with urllib.request.urlopen(req, timeout=6) as resp:
-            if resp.status == 200:
-                raw = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                data = raw.get("Data", {})
-                if data:
-                    clients = int(data.get("clients", 0))
-                    max_clients = int(data.get("sv_maxclients", 0))
-                    hostname = re.sub(r"\^[0-9]", "", data.get("hostname", ""))
-                    vars_dict = data.get("vars", {})
-                    cola = vars_dict.get("Queue", vars_dict.get("queue", "0"))
-                    return {
-                        "online": True,
-                        "jugadores": clients,
-                        "max": max_clients,
-                        "cola": str(cola),
-                        "nombre": hostname,
-                    }
-    except Exception:
-        pass
-
-    # Via 3: Lector limpio de cfx.re/join/<id>
-    try:
-        proxy_url = f"https://r.jina.ai/http://cfx.re/join/{cfx_id}"
-        req_p = urllib.request.Request(proxy_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req_p, timeout=8) as resp:
-            txt = resp.read().decode("utf-8", errors="ignore")
-            m = re.search(r"people_outline\s+(\d+)", txt)
-            if m:
-                jugadores = int(m.group(1))
+            raw = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            data = raw.get("Data", {})
+            if data:
+                clients = int(data.get("clients", 0))
+                max_clients = int(data.get("sv_maxclients", 0))
+                hostname = re.sub(r"\^[0-9]", "", data.get("hostname", "")).strip()
+                vars_dict = data.get("vars", {}) or {}
+                cola = str(vars_dict.get("Queue", vars_dict.get("queue", "0")))
                 return {
                     "online": True,
-                    "jugadores": jugadores,
-                    "max": 0,
-                    "cola": "0",
-                    "nombre": "",
+                    "jugadores": clients,
+                    "max": max_clients,
+                    "cola": cola,
+                    "nombre": hostname,
                 }
     except Exception:
         pass
+
+    for lector_url in (f"https://cfx.re/join/{cfx_id}", f"https://r.jina.ai/http://cfx.re/join/{cfx_id}"):
+        try:
+            req = urllib.request.Request(
+                lector_url,
+                headers={"User-Agent": headers_nav["User-Agent"], "Accept": "text/html,*/*"},
+            )
+            with urllib.request.urlopen(req, timeout=7) as resp:
+                html = resp.read().decode("utf-8", errors="ignore")
+            m = re.search(r"people_outline\s*(\d+)", html, re.IGNORECASE)
+            if not m:
+                m = re.search(r"(\d+)\s*/\s*(\d+)\s*players", html, re.IGNORECASE)
+            if m:
+                jugs = int(m.group(1))
+                max_j = int(m.group(2)) if m.lastindex and m.lastindex >= 2 else 0
+                return {
+                    "online": True,
+                    "jugadores": jugs,
+                    "max": max_j,
+                    "cola": "0",
+                    "nombre": "",
+                }
+        except Exception:
+            continue
 
     return {"online": False}
 
@@ -378,169 +341,157 @@ def construir_embed_reinicios():
             else:
                 val = "🕒 **Horas:** Sin reinicios programados"
             embed.add_field(name=f"🔹 {nombre}", value=val, inline=False)
-
     embed.set_footer(text="CHARLETA⭐ • Actualizado en tiempo real")
     return embed
 
 
-async def actualizar_canal_reinicios(bot_instance):
+async def actualizar_canal_reinicios(bot_instance, guild=None):
     canal = bot_instance.get_channel(CANAL_REINICIOS_ID)
     if canal is None:
         try:
             canal = await bot_instance.fetch_channel(CANAL_REINICIOS_ID)
         except Exception:
-            return False
+            canal = None
+
+    if canal is None and guild is not None:
+        for ch in guild.text_channels:
+            if "reinicio" in ch.name.lower():
+                canal = ch
+                break
+
+    if canal is None:
+        return False
 
     embed = construir_embed_reinicios()
     try:
-        mensajes_bot = []
-        async for msg in canal.history(limit=25):
+        async for msg in canal.history(limit=20):
             if msg.author == bot_instance.user and msg.embeds:
-                mensajes_bot.append(msg)
-        if mensajes_bot:
-            await mensajes_bot[0].edit(embed=embed)
-            for extra in mensajes_bot[1:]:
-                try:
-                    await extra.delete()
-                except Exception:
-                    pass
-            return True
+                await msg.edit(embed=embed)
+                return True
         await canal.send(embed=embed)
         return True
-    except Exception as e:
-        print(f"⚠️ Error actualizando #reinicios-fivem: {e}")
+    except Exception:
         return False
 
 
-# --- SERVIDOR WEB PARA RENDER ---
-app = Flask(__name__)
+def buscar_servidor(nombre_buscado):
+    if not nombre_buscado:
+        return None
+    objetivo = nombre_buscado.strip().lower()
+    for k in SERVIDORES_FIVEM.keys():
+        if k.lower() == objetivo:
+            return k
+    for k in SERVIDORES_FIVEM.keys():
+        if objetivo in k.lower() or k.lower() in objetivo:
+            return k
+    return None
 
 
-@app.route("/")
-def home():
-    return "CharletaBot activo", 200
+def buscar_juego(texto):
+    limpio = texto.strip().lower()
+    for j in JUEGOS:
+        if limpio == j["id"] or limpio == j["nombre"].lower() or limpio in j["alias"]:
+            return j
+    for j in JUEGOS:
+        for a in j["alias"]:
+            if a in limpio:
+                return j
+    return None
 
 
-def iniciar_flask():
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)
-
-
-# --- CONFIGURACION DEL BOT ---
-intents = discord.Intents.default()
-intents.message_content = True
-intents.members = True
-intents.presences = True
-intents.voice_states = True
-
-bot = commands.Bot(command_prefix="!", intents=intents, help_command=None)
-
-
-def es_admin(member):
+def es_admin_o_owner(member):
     if member is None:
         return False
     if member.id == OWNER_ID:
         return True
-    if isinstance(member, discord.Member):
-        return member.guild_permissions.administrator
-    return False
+    perms = getattr(member, "guild_permissions", None)
+    return bool(perms and perms.administrator)
 
 
-# --- VISTAS PERSISTENTES ---
-class ServidorIPSelect(discord.ui.Select):
+class BotonConexionFiveM(discord.ui.View):
+    def __init__(self, nombre, url_join):
+        super().__init__(timeout=None)
+        if url_join and url_join.startswith("http"):
+            self.add_item(
+                discord.ui.Button(
+                    label=f"Conectar a {nombre}",
+                    style=discord.ButtonStyle.link,
+                    url=url_join,
+                    emoji="🎮",
+                )
+            )
+
+
+class SelectServidorFiveM(discord.ui.Select):
     def __init__(self):
         options = []
         for nombre, info in list(SERVIDORES_FIVEM.items())[:25]:
-            cfx = info.get("cfx_id", "")
-            desc = f"cfx.re/join/{cfx}" if cfx else info.get("connect", "Conectar")
+            reins = info.get("reinicios", [])
+            desc = f"Reinicios: {', '.join(reins)}" if reins else "Servidor FiveM"
             options.append(
-                discord.SelectOption(
-                    label=nombre[:100],
+                discord.ui.SelectOption(
+                    label=nombre,
                     description=desc[:100],
-                    emoji="🎮",
-                    value=nombre[:100],
+                    emoji="🌐",
                 )
             )
         if not options:
-            options.append(
-                discord.SelectOption(
-                    label="Sin servidores",
-                    description="No hay servidores configurados",
-                    value="__none__",
-                )
-            )
+            options.append(discord.ui.SelectOption(label="Sin servidores", description="Añade uno con ip añadir"))
         super().__init__(
-            placeholder="Selecciona un servidor de FiveM...",
+            placeholder="Elige un servidor FiveM para ver IP y estado...",
             min_values=1,
             max_values=1,
             options=options,
-            custom_id="select_servidor_ip_v2",
+            custom_id="select_servidor_fivem_v2",
         )
 
     async def callback(self, interaction: discord.Interaction):
-        seleccion = self.values[0]
-        if seleccion == "__none__" or seleccion not in SERVIDORES_FIVEM:
-            await interaction.response.send_message("❌ Ese servidor ya no está disponible.", ephemeral=True)
+        nombre = self.values[0]
+        info = SERVIDORES_FIVEM.get(nombre)
+        if not info:
+            await interaction.response.send_message("❌ Ese servidor ya no está en la lista.", ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
-        info = normalizar_servidor(seleccion, SERVIDORES_FIVEM[seleccion])
-        SERVIDORES_FIVEM[seleccion] = info
-
         estado = await asyncio.to_thread(consultar_api_fivem, info.get("cfx_id", ""))
-        reins = info.get("reinicios", [])
-        prox_rein = calcular_proximo_reinicio(reins) if reins else "Sin programar"
-
-        if estado.get("online"):
-            jugadores = estado.get("jugadores", 0)
-            max_j = estado.get("max", 0)
-            cola = estado.get("cola", "0")
-            txt_estado = f"🟢 **Online** — `{jugadores}/{max_j}` jugadores" if max_j else f"🟢 **Online** — `{jugadores}` jugadores"
-            if str(cola) != "0":
-                txt_estado += f" (Cola: `{cola}`)"
-        else:
-            txt_estado = "🟡 **Disponible** (Consulta directa en FiveM)"
+        prox = calcular_proximo_reinicio(info.get("reinicios", [])) or "Sin programar"
 
         embed = discord.Embed(
-            title=f"🎮 {seleccion}",
-            description=(
-                f"**Estado:** {txt_estado}\n"
-                f"**Próximo reinicio:** ⏳ `{prox_rein}`\n\n"
-                f"**Comando F8:**\n```{info.get('connect', '')}```"
-            ),
+            title=f"🎮 {nombre}",
             color=info.get("color", 0x2ECC71),
         )
         if info.get("logo"):
             embed.set_thumbnail(url=info["logo"])
 
-        view = discord.ui.View()
-        url_btn = info.get("url") or info.get("url_join")
-        if url_btn and url_btn.startswith("http"):
-            view.add_item(
-                discord.ui.Button(
-                    label=f"Conectar a {seleccion}",
-                    style=discord.ButtonStyle.link,
-                    url=url_btn,
-                    emoji="🚀",
-                )
-            )
+        if estado.get("online"):
+            max_j = estado.get("max", 0)
+            jug_txt = f"**{estado['jugadores']}/{max_j}**" if max_j else f"**{estado['jugadores']}** conectados"
+            estado_txt = f"🟢 Online ({jug_txt} • Cola: `{estado.get('cola', '0')}`)"
+        else:
+            estado_txt = "🟡 Sin datos en vivo ahora (puedes conectar directo)"
 
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        embed.add_field(name="📡 Estado", value=estado_txt, inline=False)
+        embed.add_field(name="🔗 Enlace directo", value=info.get("url_join") or "No configurado", inline=False)
+        embed.add_field(name="💻 Consola F8", value=f"```{info.get('connect', '')}```", inline=False)
+        embed.add_field(name="⏰ Próximo reinicio", value=prox, inline=False)
+
+        vista = BotonConexionFiveM(nombre, info.get("url_join", ""))
+        await interaction.followup.send(embed=embed, view=vista, ephemeral=True)
 
 
-class ServidorIPView(discord.ui.View):
+class MenuIPView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-        self.add_item(ServidorIPSelect())
+        self.add_item(SelectServidorFiveM())
 
 
-class RolJuegoButton(discord.ui.Button):
+class BotonRolJuego(discord.ui.Button):
     def __init__(self, juego):
         super().__init__(
             label=juego["nombre"],
             emoji=juego["emoji"],
             style=discord.ButtonStyle.secondary,
-            custom_id=f"rol_juego_btn_{juego['id']}",
+            custom_id=f"rol_juego_{juego['id']}",
         )
         self.juego = juego
 
@@ -550,103 +501,155 @@ class RolJuegoButton(discord.ui.Button):
         if not guild or not isinstance(member, discord.Member):
             return
 
-        rol_nombre = self.juego["rol"]
-        rol = discord.utils.get(guild.roles, name=rol_nombre)
-        if rol is None:
-            for r in guild.roles:
-                if r.name.lower() == rol_nombre.lower():
-                    rol = r
-                    break
+        nombre_rol = self.juego["rol"]
+        rol = discord.utils.find(lambda r: r.name.lower() == nombre_rol.lower(), guild.roles)
         if rol is None:
             try:
-                rol = await guild.create_role(name=rol_nombre, mentionable=True, reason="Rol de juego automático")
+                rol = await guild.create_role(name=nombre_rol, mentionable=True, reason="Rol de juego automático")
             except Exception:
                 await interaction.response.send_message(
-                    f"❌ No tengo permisos para crear el rol **{rol_nombre}**.",
+                    f"❌ No tengo permisos para crear el rol **{nombre_rol}**.",
                     ephemeral=True,
                 )
                 return
 
-        if rol in member.roles:
-            try:
+        try:
+            if rol in member.roles:
                 await member.remove_roles(rol, reason="Auto-rol juegos")
                 await interaction.response.send_message(
                     f"➖ Se te ha quitado el rol **{rol.name}**.",
                     ephemeral=True,
                 )
-            except Exception:
-                await interaction.response.send_message("❌ No pude quitarte el rol.", ephemeral=True)
-        else:
-            try:
+            else:
                 await member.add_roles(rol, reason="Auto-rol juegos")
                 await interaction.response.send_message(
                     f"✅ Se te ha asignado el rol **{rol.name}**.",
                     ephemeral=True,
                 )
-            except Exception:
-                await interaction.response.send_message("❌ No pude asignarte el rol.", ephemeral=True)
+        except Exception:
+            await interaction.response.send_message(
+                "❌ No pude modificar ese rol (asegúrate de que el rol **CharletaBot** esté arriba del todo).",
+                ephemeral=True,
+            )
 
 
 class RolesJuegosView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-        for juego in JUEGOS:
-            self.add_item(RolJuegoButton(juego))
+        for j in JUEGOS:
+            self.add_item(BotonRolJuego(j))
 
 
-# --- GESTION DE ESTADISTICAS SUPERIORES ---
-async def sincronizar_estadisticas_guild(guild: discord.Guild, crear_si_no_existe=False):
+class ControlCuevaView(discord.ui.View):
+    def __init__(self, owner_id):
+        super().__init__(timeout=None)
+        self.owner_id = owner_id
+
+    def _es_dueno(self, interaction: discord.Interaction):
+        return interaction.user.id == self.owner_id or es_admin_o_owner(interaction.user)
+
+    @discord.ui.button(label="Cerrar", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="cueva_cerrar_btn")
+    async def cerrar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self._es_dueno(interaction):
+            await interaction.response.send_message("❌ Solo el dueño de la cueva puede usar esto.", ephemeral=True)
+            return
+        canal = interaction.channel
+        if isinstance(canal, discord.VoiceChannel):
+            await canal.set_permissions(interaction.guild.default_role, connect=False)
+            await interaction.response.send_message("🔒 Cueva cerrada para `@everyone`.", ephemeral=True)
+
+    @discord.ui.button(label="Abrir", emoji="🔓", style=discord.ButtonStyle.success, custom_id="cueva_abrir_btn")
+    async def abrir(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self._es_dueno(interaction):
+            await interaction.response.send_message("❌ Solo el dueño de la cueva puede usar esto.", ephemeral=True)
+            return
+        canal = interaction.channel
+        if isinstance(canal, discord.VoiceChannel):
+            await canal.set_permissions(interaction.guild.default_role, connect=True)
+            await interaction.response.send_message("🔓 Cueva abierta para todos.", ephemeral=True)
+
+    @discord.ui.button(label="+1 Hueco", emoji="➕", style=discord.ButtonStyle.secondary, custom_id="cueva_mas_btn")
+    async def mas_hueco(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self._es_dueno(interaction):
+            await interaction.response.send_message("❌ Solo el dueño de la cueva puede usar esto.", ephemeral=True)
+            return
+        canal = interaction.channel
+        if isinstance(canal, discord.VoiceChannel):
+            nuevo = min(99, (canal.user_limit or 0) + 1)
+            await canal.edit(user_limit=nuevo)
+            await interaction.response.send_message(f"👥 Límite ajustado a **{nuevo}** personas.", ephemeral=True)
+
+    @discord.ui.button(label="-1 Hueco", emoji="➖", style=discord.ButtonStyle.secondary, custom_id="cueva_menos_btn")
+    async def menos_hueco(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self._es_dueno(interaction):
+            await interaction.response.send_message("❌ Solo el dueño de la cueva puede usar esto.", ephemeral=True)
+            return
+        canal = interaction.channel
+        if isinstance(canal, discord.VoiceChannel):
+            nuevo = max(0, (canal.user_limit or 2) - 1)
+            await canal.edit(user_limit=nuevo)
+            txt = "sin límite" if nuevo == 0 else f"**{nuevo}** personas"
+            await interaction.response.send_message(f"👥 Límite ajustado a {txt}.", ephemeral=True)
+
+
+async def asegurar_stats_guild(guild, crear_si_no_existe=False):
     categorias = [c for c in guild.categories if c.name == NOMBRE_CAT_STATS]
-
-    if not categorias and not crear_si_no_existe:
-        return False
-
-    # Eliminar categorias duplicadas si existieran
-    if len(categorias) > 1:
-        for cat_extra in categorias[1:]:
-            for ch in list(cat_extra.channels):
-                try:
-                    await ch.delete(reason="Limpieza duplicados estadísticas")
-                except Exception:
-                    pass
-            try:
-                await cat_extra.delete(reason="Limpieza duplicados estadísticas")
-            except Exception:
-                pass
-
-    overwrites = {
-        guild.default_role: discord.PermissionOverwrite(view_channel=True, connect=False),
-        guild.me: discord.PermissionOverwrite(view_channel=True, connect=True, manage_channels=True, move_members=True),
-    }
-
-    miembro_oculto = guild.get_member(OCULTAR_STATS_ID)
-    if miembro_oculto is None:
-        try:
-            miembro_oculto = await guild.fetch_member(OCULTAR_STATS_ID)
-        except Exception:
-            miembro_oculto = None
-    if miembro_oculto is not None:
-        overwrites[miembro_oculto] = discord.PermissionOverwrite(view_channel=False, connect=False)
+    cat = None
 
     if categorias:
         cat = categorias[0]
-        try:
-            await cat.edit(overwrites=overwrites, position=0)
-        except Exception:
-            pass
-    else:
+        for extra in categorias[1:]:
+            for ch in list(extra.channels):
+                try:
+                    await ch.delete(reason="Limpieza categoría estadísticas duplicada")
+                except Exception:
+                    pass
+            try:
+                await extra.delete(reason="Limpieza categoría estadísticas duplicada")
+            except Exception:
+                pass
+    elif crear_si_no_existe:
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=True, connect=False),
+            guild.me: discord.PermissionOverwrite(view_channel=True, connect=True, manage_channels=True, move_members=True),
+        }
+        miembro_oculto = guild.get_member(OCULTAR_STATS_ID)
+        if miembro_oculto is None:
+            try:
+                miembro_oculto = await guild.fetch_member(OCULTAR_STATS_ID)
+            except Exception:
+                miembro_oculto = None
+        if miembro_oculto:
+            overwrites[miembro_oculto] = discord.PermissionOverwrite(view_channel=False, connect=False)
         cat = await guild.create_category(NOMBRE_CAT_STATS, overwrites=overwrites, position=0)
+    else:
+        return False
+
+    try:
+        if cat.position != 0:
+            await cat.edit(position=0)
+    except Exception:
+        pass
+
+    try:
+        await cat.set_permissions(guild.default_role, view_channel=True, connect=False)
+        miembro_oculto = guild.get_member(OCULTAR_STATS_ID)
+        if miembro_oculto is None:
+            try:
+                miembro_oculto = await guild.fetch_member(OCULTAR_STATS_ID)
+            except Exception:
+                miembro_oculto = None
+        if miembro_oculto:
+            await cat.set_permissions(miembro_oculto, view_channel=False, connect=False)
+    except Exception:
+        pass
 
     total_miembros = guild.member_count or len(guild.members)
     en_linea = sum(
         1 for m in guild.members
         if not m.bot and m.status in (discord.Status.online, discord.Status.idle, discord.Status.dnd)
     )
-    en_llamada = sum(
-        len([m for m in vc.members if not m.bot])
-        for vc in guild.voice_channels
-        if vc.category_id != cat.id
-    )
+    en_llamada = sum(len(vc.members) for vc in guild.voice_channels)
 
     objetivos = [
         ("👥┆ᴍɪᴇᴍʙʀᴏꜱ", f"👥┆ᴍɪᴇᴍʙʀᴏꜱ: {total_miembros}"),
@@ -654,192 +657,145 @@ async def sincronizar_estadisticas_guild(guild: discord.Guild, crear_si_no_exist
         ("🔊┆ᴇɴ-ʟʟᴀᴍᴀᴅᴀ", f"🔊┆ᴇɴ-ʟʟᴀᴍᴀᴅᴀ: {en_llamada}"),
     ]
 
-    canales_existentes = list(cat.voice_channels)
+    existentes = list(cat.voice_channels)
     usados = set()
 
-    for prefijo, nombre_final in objetivos:
+    for prefijo, nombre_nuevo in objetivos:
         encontrado = None
-        for ch in canales_existentes:
-            if ch.id not in usados and ch.name.startswith(prefijo):
+        for ch in existentes:
+            if ch.name.startswith(prefijo):
                 encontrado = ch
                 usados.add(ch.id)
                 break
         if encontrado:
             try:
-                await encontrado.edit(name=nombre_final, overwrites=overwrites)
+                await encontrado.edit(name=nombre_nuevo, sync_permissions=True)
             except Exception:
                 pass
         else:
             try:
-                nuevo = await guild.create_voice_channel(nombre_final, category=cat, overwrites=overwrites)
-                usados.add(nuevo.id)
+                nuevo_ch = await guild.create_voice_channel(nombre_nuevo, category=cat)
+                await nuevo_ch.edit(sync_permissions=True)
+                usados.add(nuevo_ch.id)
             except Exception:
                 pass
 
-    # Eliminar canales sobrantes dentro de estadisticas (ej. antiguos de FiveM o duplicados)
-    for ch in list(cat.channels):
+    for ch in existentes:
         if ch.id not in usados:
             try:
-                await ch.delete(reason="Limpieza canales sobrantes en estadísticas")
+                await ch.delete(reason="Limpieza contador antiguo en estadísticas")
             except Exception:
                 pass
 
     return True
 
 
-@tasks.loop(minutes=6)
-async def tarea_actualizar_stats():
-    for guild in bot.guilds:
-        try:
-            await sincronizar_estadisticas_guild(guild, crear_si_no_existe=False)
-        except Exception as e:
-            print(f"⚠️ Error en tarea_actualizar_stats: {e}")
+async def ejecutar_setupstats(guild):
+    return await asegurar_stats_guild(guild, crear_si_no_existe=True)
 
 
-@tasks.loop(minutes=10)
-async def tarea_actualizar_reinicios():
-    try:
-        await actualizar_canal_reinicios(bot)
-    except Exception as e:
-        print(f"⚠️ Error en tarea_actualizar_reinicios: {e}")
-
-
-# --- FUNCIONES DE SETUP MODULARES ---
-async def ejecutar_setup_stats(guild: discord.Guild):
-    return await sincronizar_estadisticas_guild(guild, crear_si_no_existe=True)
-
-
-async def ejecutar_setup_roles(guild: discord.Guild):
-    canal = guild.get_channel(CANAL_RANGOS_ID)
-    if canal is None:
-        try:
-            canal = await bot.fetch_channel(CANAL_RANGOS_ID)
-        except Exception:
-            canal = discord.utils.get(guild.text_channels, name="🌈｜rangos")
-    if canal is None:
+async def ejecutar_delstats(guild):
+    categorias = [c for c in guild.categories if c.name == NOMBRE_CAT_STATS]
+    if not categorias:
         return False
-
-    try:
-        async for msg in canal.history(limit=25):
-            if msg.author == bot.user:
-                await msg.delete()
-    except Exception:
-        pass
-
-    embed = discord.Embed(
-        title="🎮 ROLES DE JUEGOS — CHARLETA⭐",
-        description=(
-            "Pulsa los botones de abajo para **ponerte o quitarte** el rol de cada juego.\n"
-            "Así recibirás aviso cuando alguien busque gente con `jugar <juego>`."
-        ),
-        color=0x5865F2,
-    )
-    embed.set_footer(text="CHARLETA⭐ • Auto-asignación de roles")
-    await canal.send(embed=embed, view=RolesJuegosView())
+    for cat in categorias:
+        for ch in list(cat.channels):
+            try:
+                await ch.delete(reason="Comando !delstats")
+            except Exception:
+                pass
+        try:
+            await cat.delete(reason="Comando !delstats")
+        except Exception:
+            pass
     return True
 
 
-async def ejecutar_setup_guias(guild: discord.Guild):
-    cat = discord.utils.get(guild.categories, name=NOMBRE_CAT_BIENVENIDOS)
+async def ejecutar_setupguias(guild):
+    cat = discord.utils.find(lambda c: c.name == NOMBRE_CAT_BIENVENIDOS, guild.categories)
     if cat is None:
-        for c in guild.categories:
-            if "bienvenidos" in c.name.lower():
-                cat = c
-                break
+        cat = discord.utils.find(lambda c: "bienvenido" in c.name.lower(), guild.categories)
     if cat is None:
         cat = await guild.create_category(NOMBRE_CAT_BIENVENIDOS)
 
-    overwrites_lectura = {
+    overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, add_reactions=False),
-        guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_messages=True, manage_channels=True),
+        guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_messages=True, embed_links=True),
     }
 
     guias_def = [
         (
             "📖・GUIA-JUEGOS",
-            ["guia-juegos"],
+            ["guia-juegos", "guía-juegos"],
             discord.Embed(
-                title="📖 GUÍA DE JUEGOS Y AVISOS",
+                title="📖 GUÍA DE JUEGOS Y PARTIDAS",
                 description=(
-                    "1. Ve a **#🌈｜rangos** y pulsa los botones de los juegos a los que sueles jugar.\n"
-                    "2. Cuando quieras montar partida, escribe en el chat:\n"
-                    "   `jugar <nombre del juego>`\n\n"
-                    "**Juegos disponibles:**\n"
-                    "🚓 `FiveM` • 🔫 `Fortnite` • 🤖 `R.E.P.O.` • ⛏️ `Minecraft` • 🎯 `Valorant` • "
-                    "🚀 `Among Us` • 👻 `Phasmophobia` • ⚔️ `LoL` • 🔪 `Dead by Daylight`\n\n"
-                    "**Reglas anti-spam:**\n"
-                    "• El aviso se manda automáticamente al canal dedicado de ese juego.\n"
-                    "• Cooldown personal de **1m 30s** entre avisos y pausa de **10 min** tras 2 avisos seguidos en el mismo juego."
+                    "Avisa a la gente que tiene el rol de un juego para montar grupo al instante.\n\n"
+                    "**1. Ponte tus roles:** Ve a `#🌈｜RANGOS` y pulsa los botones de los juegos que juegas.\n"
+                    "**2. Busca gente:** En el canal de texto del juego, escribe **`jugar <juego>`** (ejemplo: `jugar valorant`, `jugar repo`, `jugar fivem`).\n"
+                    "**3. Reglas anti-spam:** Cada usuario tiene `1m 30s` de espera entre avisos y tras `2` avisos seguidos el juego descansa `10m`."
                 ),
                 color=0x5865F2,
             ),
         ),
         (
             "🚓・GUIA-FIVEM",
-            ["guia-fivem"],
+            ["guia-fivem", "guía-fivem"],
             discord.Embed(
                 title="🚓 GUÍA DE SERVIDORES FIVEM",
                 description=(
-                    "Consulta el estado y conéctate rápido a nuestros servidores habituales:\n\n"
-                    "• **`ip`** — Abre el menú interactivo con botón directo de conexión y comando F8.\n"
-                    "• **`!estado`** — Muestra los jugadores conectados en tiempo real en cada servidor.\n"
-                    "• **`!reinicios`** — Muestra la cuenta atrás exacta hasta el próximo reinicio (hora española).\n\n"
-                    "**Servidores configurados:**\n"
-                    "🔹 **Oryzon RP** (`06:00 • 14:00 • 22:00`)\n"
-                    "🔹 **Check point** (`05:00 • 13:00 • 21:00`)\n"
-                    "🔹 **Origen LS** (`08:00 • 16:00 • 00:00`)\n"
-                    "🔹 **FamilyRP** (`04:00 • 12:00 • 20:00`)"
+                    "Consulta estado, jugadores conectados, horarios de reinicio e IP directa sin salir de Discord.\n\n"
+                    "• **`ip`** — Despliega la lista de servidores con su enlace directo `cfx.re/join/...` y comando `connect` para F8.\n"
+                    "• **`!estado`** — Muestra los jugadores conectados en vivo, slots y cola de cada servidor.\n"
+                    "• **`!reinicios`** — Muestra la cuenta atrás exacta hasta el próximo reinicio en hora española."
                 ),
                 color=0x2ECC71,
             ),
         ),
         (
             "🔊・GUIA-VOZ",
-            ["guia-voz"],
+            ["guia-voz", "guía-voz"],
             discord.Embed(
                 title="🔊 GUÍA DE CUEVAS DE VOZ PRIVADAS",
                 description=(
-                    "Puedes crear tu propia sala de voz temporal al instante:\n\n"
-                    "1. Entra en el canal de voz **`➕ Crear Cueva`**.\n"
-                    "2. El bot creará automáticamente tu sala **`🔊・Cueva de [TuNombre]`** y te moverá dentro.\n"
-                    "3. Cuando todos salgáis de la sala, se eliminará sola sin dejar canales vacíos."
+                    "Crea tu propia sala de voz temporal para jugar con tu grupo.\n\n"
+                    "• Entra en el canal **`➕ Crear Cueva`** y el bot creará al instante tu sala privada y te moverá dentro.\n"
+                    "• En el chat de tu cueva tendrás botones para **Cerrar (🔒)**, **Abrir (🔓)** o ajustar el **límite de huecos (`+1` / `-1`)**.\n"
+                    "• Cuando todos salgan de la sala, **se borra automáticamente**."
                 ),
                 color=0x9B59B6,
             ),
         ),
         (
             "📊・GUIA-ESTADISTICAS",
-            ["guia-estadisticas"],
+            ["guia-estadisticas", "guía-estadísticas"],
             discord.Embed(
-                title="📊 GUÍA DE ESTADÍSTICAS EN VIVO",
+                title="📊 ESTADÍSTICAS DEL SERVIDOR EN VIVO",
                 description=(
-                    "En la parte superior del servidor encontrarás la categoría **`[ 📊 ] ESTADÍSTICAS [ 📊 ]`** con los contadores en tiempo real:\n\n"
-                    "• **👥 Miembros:** Total de personas en el servidor.\n"
-                    "• **🟢 En línea:** Usuarios conectados o activos en Discord.\n"
-                    "• **🔊 En llamada:** Personas hablando ahora mismo en salas de voz.\n\n"
-                    "*(Son canales informativos bloqueados que se actualizan solos cada pocos minutos).*"
+                    "En la parte superior del servidor verás la categoría **`[ 📊 ] ESTADÍSTICAS [ 📊 ]`** con los contadores en tiempo real:\n\n"
+                    "• **`👥┆ᴍɪᴇᴍʙʀᴏꜱ`** — Total de usuarios en el servidor.\n"
+                    "• **`🟢┆ᴇɴ-ʟɪɴᴇᴀ`** — Usuarios conectados/activos ahora mismo.\n"
+                    "• **`🔊┆ᴇɴ-ʟʟᴀᴍᴀᴅᴀ`** — Personas metidas en canales de voz.\n\n"
+                    "*(Son canales informativos bloqueados y se actualizan solos cada 6 minutos).*"
                 ),
                 color=0x3498DB,
             ),
         ),
         (
             "🛠️・GUIA-COMANDOS",
-            ["guia-comandos"],
+            ["guia-comandos", "guía-comandos"],
             discord.Embed(
-                title="🛠️ RESUMEN DE COMANDOS DEL SERVIDOR",
+                title="🛠️ LISTA DE COMANDOS DEL SERVIDOR",
                 description=(
-                    "**Comandos para todos:**\n"
-                    "• `ip` — Menú para conectarse a FiveM.\n"
-                    "• `!estado` — Jugadores online en FiveM.\n"
-                    "• `!reinicios` — Próximos reinicios en vivo.\n"
-                    "• `jugar <juego>` — Avisar al rol de un juego para jugar.\n\n"
-                    "**Comandos de administración:**\n"
-                    "• `!setupall` — Configura estadísticas, guías, roles y reinicios de golpe.\n"
-                    "• `!setupstats` / `!delstats` — Crea o elimina los contadores superiores.\n"
-                    "• `!setupguias` / `!setuproles` / `!setupreinicios` — Configura cada sección por separado.\n"
-                    "• `ip añadir <nombre> <cfx> [horas]` / `ip borrar <nombre>` — Gestiona servidores FiveM.\n"
-                    "• `!reinicios set <servidor> <horas>` — Cambia horarios de reinicio.\n"
-                    "• `!resetcd [juego]` — Resetea cooldowns de `jugar`."
+                    "**Para todos los miembros:**\n"
+                    "• `ip` — Menú interactivo de servidores FiveM y botón de conexión.\n"
+                    "• `!estado` — Jugadores en vivo de los servidores FiveM.\n"
+                    "• `!reinicios` — Próximos reinicios y cuenta atrás.\n"
+                    "• `jugar <juego>` — Menciona al rol del juego para buscar equipo.\n\n"
+                    "**Para Administración:**\n"
+                    "• `!setupall` / `!deleteall` — Monta o desmonta todas las secciones del bot.\n"
+                    "• `!setupstats` / `!delstats` / `!setupguias` / `!setuproles` / `!setupreinicios` — Setup individual por sección.\n"
+                    "• `ip añadir <nombre> <cfx> [horas]` / `ip borrar <nombre>` / `!reinicios set <servidor> <horas>`."
                 ),
                 color=0xE67E22,
             ),
@@ -848,22 +804,22 @@ async def ejecutar_setup_guias(guild: discord.Guild):
 
     for nombre_canal, claves, embed in guias_def:
         canal = None
-        for ch in cat.text_channels:
-            nombre_low = ch.name.lower()
-            if ch.name == nombre_canal or any(k in nombre_low for k in claves):
+        for ch in guild.text_channels:
+            n_low = ch.name.lower()
+            if any(c in n_low for c in claves):
                 canal = ch
                 break
         if canal is None:
-            canal = await guild.create_text_channel(nombre_canal, category=cat, overwrites=overwrites_lectura)
+            canal = await guild.create_text_channel(nombre_canal, category=cat, overwrites=overwrites)
         else:
             try:
-                await canal.edit(name=nombre_canal, overwrites=overwrites_lectura)
+                await canal.edit(category=cat, overwrites=overwrites)
             except Exception:
                 pass
 
         try:
-            async for msg in canal.history(limit=20):
-                if msg.author == bot.user:
+            async for msg in canal.history(limit=25):
+                if msg.author == guild.me:
                     await msg.delete()
         except Exception:
             pass
@@ -873,17 +829,110 @@ async def ejecutar_setup_guias(guild: discord.Guild):
     return True
 
 
-# --- EVENTOS PRINCIPALES ---
+async def ejecutar_setuproles(guild, bot_instance):
+    canal = bot_instance.get_channel(CANAL_RANGOS_ID)
+    if canal is None:
+        try:
+            canal = await bot_instance.fetch_channel(CANAL_RANGOS_ID)
+        except Exception:
+            canal = None
+    if canal is None:
+        for ch in guild.text_channels:
+            if "rango" in ch.name.lower():
+                canal = ch
+                break
+    if canal is None:
+        return False
+
+    try:
+        async for msg in canal.history(limit=25):
+            if msg.author == bot_instance.user:
+                await msg.delete()
+    except Exception:
+        pass
+
+    embed = discord.Embed(
+        title="🎮 ROLES DE JUEGOS — CHARLETA⭐",
+        description=(
+            "Pulsa los botones de abajo para **ponerte o quitarte** el rol de cada juego.\n"
+            "Así recibirás aviso cuando alguien escriba **`jugar <juego>`** en su canal."
+        ),
+        color=0x5865F2,
+    )
+    embed.set_footer(text="Pulsa de nuevo un botón para quitarte ese rol")
+    await canal.send(embed=embed, view=RolesJuegosView())
+    return True
+
+
+async def ejecutar_deleteall(guild, bot_instance):
+    await ejecutar_delstats(guild)
+
+    claves_guias = [
+        "guia-juegos", "guía-juegos",
+        "guia-fivem", "guía-fivem",
+        "guia-voz", "guía-voz",
+        "guia-estadisticas", "guía-estadísticas",
+        "guia-comandos", "guía-comandos",
+    ]
+    for ch in list(guild.text_channels):
+        n_low = ch.name.lower()
+        if any(c in n_low for c in claves_guias):
+            try:
+                await ch.delete(reason="Comando !deleteall")
+            except Exception:
+                pass
+
+    for cid in (CANAL_RANGOS_ID, CANAL_REINICIOS_ID):
+        canal = bot_instance.get_channel(cid)
+        if canal is None:
+            try:
+                canal = await bot_instance.fetch_channel(cid)
+            except Exception:
+                canal = None
+        if canal:
+            try:
+                async for msg in canal.history(limit=30):
+                    if msg.author == bot_instance.user:
+                        await msg.delete()
+            except Exception:
+                pass
+
+    for vc_id in list(CUEVAS_ACTIVAS.keys()):
+        vc = guild.get_channel(vc_id)
+        if isinstance(vc, discord.VoiceChannel) and len(vc.members) == 0:
+            try:
+                await vc.delete(reason="Comando !deleteall")
+            except Exception:
+                pass
+        CUEVAS_ACTIVAS.pop(vc_id, None)
+
+    return True
+
+
+intents = discord.Intents.all()
+bot = commands.Bot(command_prefix="!", intents=intents, help_command=None)
+
+
+@tasks.loop(minutes=6)
+async def tarea_actualizar_stats():
+    for guild in bot.guilds:
+        try:
+            await asegurar_stats_guild(guild, crear_si_no_existe=False)
+        except Exception:
+            pass
+
+
+@tarea_actualizar_stats.before_loop
+async def antes_de_stats():
+    await bot.wait_until_ready()
+
+
 @bot.event
 async def on_ready():
-    bot.add_view(ServidorIPView())
+    bot.add_view(MenuIPView())
     bot.add_view(RolesJuegosView())
-
     if not tarea_actualizar_stats.is_running():
         tarea_actualizar_stats.start()
-    if not tarea_actualizar_reinicios.is_running():
-        tarea_actualizar_reinicios.start()
-
     print(f"✅ Bot conectado como {bot.user} (ID: {bot.user.id})")
 
 
@@ -892,49 +941,40 @@ async def on_voice_state_update(member, before, after):
     if member.bot:
         return
 
-    # 1. Auto-expulsion inmediata si alguien (incluso Admin) entra en [ 📊 ] ESTADÍSTICAS [ 📊 ]
     if after.channel and after.channel.category and after.channel.category.name == NOMBRE_CAT_STATS:
         try:
-            await member.move_to(None)
+            await member.move_to(None, reason="Canal solo informativo")
         except Exception:
             pass
         return
 
-    # 2. Crear cueva de voz temporal al entrar en "➕ Crear Cueva"
-    if after.channel and after.channel.name == NOMBRE_CANAL_CREAR_CUEVA:
+    if after.channel and NOMBRE_CANAL_CREADOR_CUEVA.lower() in after.channel.name.lower():
         guild = member.guild
-        categoria = after.channel.category
+        cat = after.channel.category
+        nombre_cueva = f"🔊 Cueva de {member.display_name}"
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=True, connect=True),
-            member: discord.PermissionOverwrite(
-                view_channel=True,
-                connect=True,
-                manage_channels=True,
-                move_members=True,
-                mute_members=True,
-                deafen_members=True,
-            ),
+            member: discord.PermissionOverwrite(view_channel=True, connect=True, manage_channels=True, move_members=True),
             guild.me: discord.PermissionOverwrite(view_channel=True, connect=True, manage_channels=True, move_members=True),
         }
         try:
-            nueva_cueva = await guild.create_voice_channel(
-                name=f"{PREFIJO_CUEVA}{member.display_name}"[:95],
-                category=categoria,
-                overwrites=overwrites,
+            nueva = await guild.create_voice_channel(nombre_cueva, category=cat, overwrites=overwrites)
+            CUEVAS_ACTIVAS[nueva.id] = member.id
+            await member.move_to(nueva)
+            embed = discord.Embed(
+                title=f"🔊 Cueva privada de {member.display_name}",
+                description="Usa los botones para cerrar, abrir o cambiar el límite de personas.",
+                color=0x9B59B6,
             )
-            CUEVAS_ACTIVAS[nueva_cueva.id] = member.id
-            await member.move_to(nueva_cueva)
-        except Exception as e:
-            print(f"⚠️ Error creando cueva de voz: {e}")
+            await nueva.send(content=member.mention, embed=embed, view=ControlCuevaView(member.id))
+        except Exception:
+            pass
 
-    # 3. Borrar cueva temporal si se queda vacia
-    if before.channel and (
-        before.channel.id in CUEVAS_ACTIVAS or before.channel.name.startswith(PREFIJO_CUEVA)
-    ):
+    if before.channel and before.channel.id in CUEVAS_ACTIVAS:
         if len(before.channel.members) == 0:
             CUEVAS_ACTIVAS.pop(before.channel.id, None)
             try:
-                await before.channel.delete(reason="Cueva de voz vacía")
+                await before.channel.delete(reason="Cueva vacía")
             except Exception:
                 pass
 
@@ -944,237 +984,219 @@ async def on_message(message):
     if message.author.bot:
         return
 
-    contenido = message.content.strip()
-    contenido_low = contenido.lower()
-
-    # --- COMANDOS PRIVADOS POR MENSAJE DIRECTO (EXCLUSIVO OWNER_ID) ---
     if message.guild is None:
         if message.author.id == OWNER_ID:
+            contenido = message.content.strip()
             partes = contenido.split()
-            cmd_md = partes[0].lower() if partes else ""
+            if partes:
+                cmd_md = partes[0].lower()
+                if cmd_md in ("!ban", "!unban", "!kick", "!suspense"):
+                    guild_obj = None
+                    for g in bot.guilds:
+                        m_owner = g.get_member(OWNER_ID)
+                        if m_owner is None:
+                            try:
+                                m_owner = await g.fetch_member(OWNER_ID)
+                            except Exception:
+                                m_owner = None
+                        if m_owner and es_admin_o_owner(m_owner):
+                            guild_obj = g
+                            break
 
-            if cmd_md == "!suspense":
-                quitados = []
-                for g in bot.guilds:
-                    m = g.get_member(OWNER_ID)
-                    if m is None:
+                    if guild_obj is None:
+                        await message.channel.send("❌ No encontré ningún servidor activo donde tengas permisos.")
+                        return
+
+                    if cmd_md == "!suspense":
+                        miembro = guild_obj.get_member(OWNER_ID)
+                        if miembro is None:
+                            try:
+                                miembro = await guild_obj.fetch_member(OWNER_ID)
+                            except Exception:
+                                miembro = None
+                        if miembro and miembro.is_timed_out():
+                            try:
+                                await miembro.timeout(None)
+                                aviso = await message.channel.send("✅ Aislamiento retirado.")
+                                await asyncio.sleep(3)
+                                await aviso.delete()
+                            except Exception as e:
+                                await message.channel.send(f"❌ No pude quitar el aislamiento: `{e}`")
+                        else:
+                            await message.channel.send("ℹ️ No tienes ningún aislamiento activo ahora mismo.")
+                        return
+
+                    if len(partes) < 2 or not partes[1].isdigit():
+                        await message.channel.send(f"Uso: `{cmd_md} <ID_NUMERICA> [motivo]`")
+                        return
+
+                    target_id = int(partes[1])
+                    motivo = " ".join(partes[2:]) if len(partes) > 2 else f"Acción remota por {message.author}"
+
+                    if cmd_md == "!ban":
                         try:
-                            m = await g.fetch_member(OWNER_ID)
-                        except Exception:
-                            m = None
-                    if m and m.is_timed_out():
-                        try:
-                            await m.timeout(None)
-                            quitados.append(g.name)
+                            await guild_obj.ban(discord.Object(id=target_id), reason=motivo, delete_message_days=0)
+                            await message.channel.send(f"🔨 Usuario `{target_id}` baneado en **{guild_obj.name}**.")
                         except Exception as e:
-                            await message.channel.send(f"❌ Error quitando aislamiento en **{g.name}**: `{e}`")
-                if quitados:
-                    aviso = await message.channel.send(f"✅ Aislamiento retirado en: **{', '.join(quitados)}**.")
-                    await asyncio.sleep(4)
-                    try:
-                        await aviso.delete()
-                    except Exception:
-                        pass
-                else:
-                    await message.channel.send("ℹ️ No tienes ningún aislamiento activo ahora mismo.")
-                return
+                            await message.channel.send(f"❌ Error al banear `{target_id}`: `{e}`")
+                        return
 
-            if cmd_md in ("!ban", "!unban", "!kick"):
-                if len(partes) < 2 or not partes[1].isdigit():
-                    await message.channel.send(f"⚠️ Uso: `{cmd_md} <ID_NUMERICA> [motivo opcional]`")
-                    return
-
-                target_id = int(partes[1])
-                motivo = " ".join(partes[2:]).strip() if len(partes) > 2 else None
-
-                hecho = False
-                for g in bot.guilds:
-                    admin_m = g.get_member(OWNER_ID)
-                    if admin_m is None:
+                    if cmd_md == "!unban":
                         try:
-                            admin_m = await g.fetch_member(OWNER_ID)
-                        except Exception:
-                            admin_m = None
-                    if admin_m is None or not admin_m.guild_permissions.administrator:
-                        continue
+                            await guild_obj.unban(discord.Object(id=target_id), reason=motivo)
+                            await message.channel.send(f"✅ Usuario `{target_id}` desbaneado en **{guild_obj.name}**.")
+                        except Exception as e:
+                            await message.channel.send(f"❌ Error al desbanear `{target_id}`: `{e}`")
+                        return
 
-                    try:
-                        if cmd_md == "!ban":
-                            await g.ban(discord.Object(id=target_id), reason=motivo, delete_message_days=0)
-                            await message.channel.send(f"🔨 Usuario `{target_id}` baneado en **{g.name}**.")
-                            hecho = True
-                        elif cmd_md == "!unban":
-                            await g.unban(discord.Object(id=target_id), reason=motivo)
-                            await message.channel.send(f"🔓 Usuario `{target_id}` desbaneado en **{g.name}**.")
-                            hecho = True
-                        elif cmd_md == "!kick":
-                            victima = g.get_member(target_id)
-                            if victima is None:
-                                victima = await g.fetch_member(target_id)
-                            await victima.kick(reason=motivo)
-                            await message.channel.send(f"👢 Usuario **{victima}** (`{target_id}`) expulsado de **{g.name}**.")
-                            hecho = True
-                    except Exception as e:
-                        await message.channel.send(f"❌ Error ejecutando `{cmd_md}` en **{g.name}**: `{e}`")
-                        hecho = True
-
-                if not hecho:
-                    await message.channel.send("❌ No tienes permisos de administrador activos en ningún servidor compartido.")
-                return
+                    if cmd_md == "!kick":
+                        miembro_k = guild_obj.get_member(target_id)
+                        if miembro_k is None:
+                            try:
+                                miembro_k = await guild_obj.fetch_member(target_id)
+                            except Exception:
+                                miembro_k = None
+                        if miembro_k is None:
+                            await message.channel.send(f"❌ El usuario `{target_id}` no está dentro de **{guild_obj.name}**.")
+                            return
+                        try:
+                            await miembro_k.kick(reason=motivo)
+                            await message.channel.send(f"👢 Usuario `{target_id}` expulsado de **{guild_obj.name}**.")
+                        except Exception as e:
+                            await message.channel.send(f"❌ Error al expulsar `{target_id}`: `{e}`")
+                        return
 
         await bot.process_commands(message)
         return
 
-    # --- COMANDOS SIN PREFIJO EN EL SERVIDOR: "ip" y "jugar <juego>" ---
-    if contenido_low == "ip" or contenido_low.startswith("ip "):
-        partes_ip = contenido.split()
-        sub = partes_ip[1].lower() if len(partes_ip) > 1 else ""
+    txt_low = message.content.strip().lower()
 
-        if sub in ("añadir", "anadir", "agregar", "add"):
-            if not es_admin(message.author):
-                await message.channel.send("❌ Solo los administradores pueden añadir servidores.")
-                return
-            if len(partes_ip) < 4:
+    if txt_low == "ip" or txt_low == "!ip":
+        embed = discord.Embed(
+            title="🌐 SERVIDORES FIVEM — CHARLETA⭐",
+            description="Selecciona un servidor en el desplegable inferior para ver su estado en vivo, IP F8 y botón de conexión directa.",
+            color=0x2ECC71,
+        )
+        await message.channel.send(embed=embed, view=MenuIPView())
+        return
+
+    if txt_low.startswith("ip añadir ") or txt_low.startswith("!ip añadir "):
+        if not es_admin_o_owner(message.author):
+            await message.channel.send("❌ Solo administradores pueden añadir servidores.", delete_after=5)
+            return
+        partes = message.content.strip().split()
+        # ip añadir <nombre> <cfx_o_url> [horas...]
+        if len(partes) < 4:
+            await message.channel.send("Uso: `ip añadir <Nombre> <cfx_id_o_url> [04:00 12:00 20:00]`")
+            return
+        nombre_srv = partes[2].replace("_", " ")
+        enlace_srv = partes[3]
+        horas_srv = [h for h in partes[4:] if re.fullmatch(r"\d{1,2}:\d{2}", h)]
+
+        cfx_id = ""
+        url_join = enlace_srv
+        connect_cmd = f"connect {enlace_srv}"
+        if "cfx.re/join/" in enlace_srv:
+            cfx_id = enlace_srv.split("cfx.re/join/")[-1].strip().strip("/")
+            url_join = f"https://cfx.re/join/{cfx_id}"
+            connect_cmd = f"connect cfx.re/join/{cfx_id}"
+        elif re.fullmatch(r"[a-zA-Z0-9]{5,10}", enlace_srv):
+            cfx_id = enlace_srv
+            url_join = f"https://cfx.re/join/{cfx_id}"
+            connect_cmd = f"connect cfx.re/join/{cfx_id}"
+
+        SERVIDORES_FIVEM[nombre_srv] = normalizar_servidor(
+            nombre_srv,
+            {
+                "cfx_id": cfx_id,
+                "url": url_join,
+                "url_join": url_join,
+                "connect": connect_cmd,
+                "reinicios": horas_srv,
+            },
+        )
+        guardar_servidores(SERVIDORES_FIVEM)
+        await actualizar_canal_reinicios(bot, message.guild)
+        await message.channel.send(f"✅ Servidor **{nombre_srv}** guardado y actualizado en `#reinicios-fivem`.")
+        return
+
+    if txt_low.startswith("ip borrar ") or txt_low.startswith("!ip borrar "):
+        if not es_admin_o_owner(message.author):
+            await message.channel.send("❌ Solo administradores pueden borrar servidores.", delete_after=5)
+            return
+        nombre_raw = message.content.strip().split(None, 2)[2] if len(message.content.strip().split(None, 2)) >= 3 else ""
+        clave = buscar_servidor(nombre_raw)
+        if not clave:
+            await message.channel.send(f"❌ No encontré el servidor `{nombre_raw}`.")
+            return
+        del SERVIDORES_FIVEM[clave]
+        guardar_servidores(SERVIDORES_FIVEM)
+        await actualizar_canal_reinicios(bot, message.guild)
+        await message.channel.send(f"🗑️ Servidor **{clave}** eliminado y actualizado en `#reinicios-fivem`.")
+        return
+
+    if txt_low.startswith("jugar "):
+        consulta = message.content.strip()[6:].strip()
+        juego = buscar_juego(consulta)
+        if not juego:
+            return
+
+        ahora_ts = time.time()
+        uid = message.author.id
+        jid = juego["id"]
+
+        if not es_admin_o_owner(message.author):
+            ultimo_u = COOLDOWN_USUARIO.get(uid, 0)
+            if ahora_ts - ultimo_u < 90:
+                restante = int(90 - (ahora_ts - ultimo_u))
                 await message.channel.send(
-                    "⚠️ Uso: `ip añadir <NombreServidor> <cfx_id_o_enlace> [horas opcionales ej: 04:00 12:00 20:00]`"
+                    f"⏳ {message.author.mention}, espera **{restante}s** antes de volver a buscar partida.",
+                    delete_after=6,
                 )
                 return
 
-            nombre_srv = partes_ip[2].strip()
-            enlace_raw = partes_ip[3].strip()
-            horas_extra = [
-                h.strip() for h in partes_ip[4:]
-                if re.fullmatch(r"\d{1,2}:\d{2}", h.strip())
-            ]
-            cfx_id, url_join, connect_cmd = extraer_datos_cfx(enlace_raw)
-            clave_exist = buscar_clave_servidor(nombre_srv)
-            clave_final = clave_exist or nombre_srv
-
-            info_srv = dict(SERVIDORES_FIVEM.get(clave_final, {}))
-            info_srv["cfx_id"] = cfx_id
-            info_srv["url"] = url_join
-            info_srv["url_join"] = url_join
-            info_srv["connect"] = connect_cmd
-            if horas_extra:
-                info_srv["reinicios"] = sorted(list({f"{int(h.split(':')[0]):02d}:{h.split(':')[1]}" for h in horas_extra}))
-            elif "reinicios" not in info_srv:
-                info_srv["reinicios"] = []
-
-            SERVIDORES_FIVEM[clave_final] = normalizar_servidor(clave_final, info_srv)
-            guardar_servidores(SERVIDORES_FIVEM)
-            await actualizar_canal_reinicios(bot)
-
-            await message.channel.send(
-                f"✅ Servidor **{clave_final}** guardado (`{connect_cmd}`) y `#reinicios-fivem` actualizado."
-            )
-            return
-
-        if sub in ("borrar", "eliminar", "del", "remove"):
-            if not es_admin(message.author):
-                await message.channel.send("❌ Solo los administradores pueden eliminar servidores.")
+            reg_j = COOLDOWN_JUEGO.get(jid, {"count": 0, "bloqueado_hasta": 0})
+            if ahora_ts < reg_j["bloqueado_hasta"]:
+                rest_min = int((reg_j["bloqueado_hasta"] - ahora_ts) // 60) + 1
+                await message.channel.send(
+                    f"⏳ Ya se ha avisado 2 veces para **{juego['nombre']}**. Espera **{rest_min} min**.",
+                    delete_after=6,
+                )
                 return
-            if len(partes_ip) < 3:
-                await message.channel.send("⚠️ Uso: `ip borrar <NombreServidor>`")
-                return
-            objetivo = " ".join(partes_ip[2:]).strip()
-            clave = buscar_clave_servidor(objetivo)
-            if not clave:
-                await message.channel.send(f"❌ No encontré ningún servidor llamado **{objetivo}**.")
-                return
-            del SERVIDORES_FIVEM[clave]
-            guardar_servidores(SERVIDORES_FIVEM)
-            await actualizar_canal_reinicios(bot)
-            await message.channel.send(f"🗑️ Servidor **{clave}** eliminado y `#reinicios-fivem` actualizado.")
-            return
 
-        embed = discord.Embed(
-            title="🚓 CONEXIÓN A SERVIDORES FIVEM",
-            description="Selecciona un servidor en el menú desplegable para ver su estado en vivo y conectarte directamente.",
-            color=0x2ECC71,
-        )
-        await message.channel.send(embed=embed, view=ServidorIPView())
-        return
+            COOLDOWN_USUARIO[uid] = ahora_ts
+            reg_j["count"] = reg_j.get("count", 0) + 1
+            if reg_j["count"] >= 2:
+                reg_j["bloqueado_hasta"] = ahora_ts + 600
+                reg_j["count"] = 0
+            COOLDOWN_JUEGO[jid] = reg_j
 
-    if contenido_low.startswith("jugar "):
-        consulta = contenido_low[6:].strip()
-        if not consulta:
-            return
-
-        juego_encontrado = None
-        for j in JUEGOS:
-            if consulta == j["id"] or consulta == j["nombre"].lower() or consulta in j["alias"]:
-                juego_encontrado = j
-                break
-        if juego_encontrado is None:
-            for j in JUEGOS:
-                if any(consulta in a or a in consulta for a in j["alias"]):
-                    juego_encontrado = j
-                    break
-
-        if juego_encontrado is None:
-            nombres = ", ".join(f"`{j['nombre']}`" for j in JUEGOS)
-            await message.channel.send(f"❓ No reconozco ese juego. Disponibles: {nombres}")
-            return
-
-        ahora = time.time()
-        uid = message.author.id
-        jid = juego_encontrado["id"]
-
-        # Cooldown individual: 90 segundos
-        ultimo_u = COOLDOWN_USUARIO.get((uid, jid), 0)
-        if ahora - ultimo_u < 90:
-            restante = int(90 - (ahora - ultimo_u))
-            await message.channel.send(
-                f"⏳ {message.author.mention}, espera **{restante}s** antes de volver a avisar para **{juego_encontrado['nombre']}**.",
-                delete_after=6,
-            )
-            return
-
-        # Cooldown global por juego tras 2 avisos: 600 segundos (10 min)
-        reg_juego = COOLDOWN_JUEGO.get(jid, {"count": 0, "bloqueo_hasta": 0})
-        if ahora < reg_juego["bloqueo_hasta"]:
-            mins_rest = int((reg_juego["bloqueo_hasta"] - ahora) // 60) + 1
-            await message.channel.send(
-                f"🛑 Ya se ha avisado varias veces para **{juego_encontrado['nombre']}**. Espera **{mins_rest} min**.",
-                delete_after=8,
-            )
-            return
-
-        guild = message.guild
-        rol = discord.utils.get(guild.roles, name=juego_encontrado["rol"])
+        rol = discord.utils.find(lambda r: r.name.lower() == juego["rol"].lower(), message.guild.roles)
         if rol is None:
-            for r in guild.roles:
-                if r.name.lower() == juego_encontrado["rol"].lower():
-                    rol = r
-                    break
+            try:
+                rol = await message.guild.create_role(name=juego["rol"], mentionable=True)
+            except Exception:
+                rol = None
 
         canal_destino = None
-        for ch in guild.text_channels:
-            ch_low = ch.name.lower()
-            if any(clave in ch_low for clave in juego_encontrado["canal_claves"]):
+        for ch in message.guild.text_channels:
+            n_low = ch.name.lower()
+            if any(c in n_low for c in juego["canal_claves"]):
                 canal_destino = ch
                 break
         if canal_destino is None:
             canal_destino = message.channel
 
-        COOLDOWN_USUARIO[(uid, jid)] = ahora
-        nuevo_count = reg_juego["count"] + 1
-        if nuevo_count >= 2:
-            COOLDOWN_JUEGO[jid] = {"count": 0, "bloqueo_hasta": ahora + 600}
-        else:
-            COOLDOWN_JUEGO[jid] = {"count": nuevo_count, "bloqueo_hasta": 0}
-
-        mencion_rol = rol.mention if rol else f"**@{juego_encontrado['rol']}**"
-        embed_aviso = discord.Embed(
-            title=f"{juego_encontrado['emoji']} ¡BUSCANDO GENTE PARA {juego_encontrado['nombre'].upper()}!",
-            description=f"{message.author.mention} está buscando gente para jugar a **{juego_encontrado['nombre']}**.",
-            color=0x5865F2,
+        mencion_rol = rol.mention if rol else f"**@{juego['rol']}**"
+        embed = discord.Embed(
+            title=f"{juego['emoji']} ¡BUSCANDO GRUPO PARA {juego['nombre'].upper()}!",
+            description=f"{message.author.mention} está buscando gente para jugar a **{juego['nombre']}**.",
+            color=0x2ECC71,
         )
-        await canal_destino.send(content=mencion_rol, embed=embed_aviso)
-
+        await canal_destino.send(content=mencion_rol, embed=embed)
         if canal_destino.id != message.channel.id:
             await message.channel.send(
-                f"📣 Aviso enviado en {canal_destino.mention} para **{juego_encontrado['nombre']}**.",
+                f"✅ Aviso enviado en {canal_destino.mention} para **{juego['nombre']}**.",
                 delete_after=6,
             )
         return
@@ -1182,194 +1204,50 @@ async def on_message(message):
     await bot.process_commands(message)
 
 
-# --- COMANDOS DE CONFIGURACION (!setup...) ---
-@bot.command(name="setupall")
-async def cmd_setupall(ctx):
-    if not es_admin(ctx.author):
-        await ctx.send("❌ Solo los administradores pueden usar este comando.")
-        return
-
-    try:
-        await ctx.message.delete()
-    except Exception:
-        pass
-
-    aviso = await ctx.send("⚙️ Configurando estadísticas, guías, roles y horarios FiveM...")
-    ok_stats = await ejecutar_setup_stats(ctx.guild)
-    ok_guias = await ejecutar_setup_guias(ctx.guild)
-    ok_roles = await ejecutar_setup_roles(ctx.guild)
-    ok_rein = await actualizar_canal_reinicios(bot)
-
-    resumen = (
-        f"✅ **Configuración completa finalizada:**\n"
-        f"• Estadísticas superiores: {'✅' if ok_stats else '⚠️'}\n"
-        f"• Canales de guías: {'✅' if ok_guias else '⚠️'}\n"
-        f"• Botones de roles en `#rangos`: {'✅' if ok_roles else '⚠️'}\n"
-        f"• Tabla de horarios en `#reinicios-fivem`: {'✅' if ok_rein else '⚠️'}"
-    )
-    await aviso.edit(content=resumen)
-
-
-@bot.command(name="setupstats")
-async def cmd_setupstats(ctx):
-    if not es_admin(ctx.author):
-        await ctx.send("❌ Solo los administradores pueden usar este comando.")
-        return
-    try:
-        await ctx.message.delete()
-    except Exception:
-        pass
-    await ejecutar_setup_stats(ctx.guild)
-    await ctx.send("✅ Categoría **`[ 📊 ] ESTADÍSTICAS [ 📊 ]`** creada y actualizada.", delete_after=6)
-
-
-@bot.command(name="delstats")
-async def cmd_delstats(ctx):
-    if not es_admin(ctx.author):
-        await ctx.send("❌ Solo los administradores pueden usar este comando.")
-        return
-    try:
-        await ctx.message.delete()
-    except Exception:
-        pass
-    categorias = [c for c in ctx.guild.categories if c.name == NOMBRE_CAT_STATS]
-    for cat in categorias:
-        for ch in list(cat.channels):
-            try:
-                await ch.delete()
-            except Exception:
-                pass
-        try:
-            await cat.delete()
-        except Exception:
-            pass
-    await ctx.send("🗑️ Categoría de estadísticas eliminada.", delete_after=6)
-
-
-@bot.command(name="setupguias")
-async def cmd_setupguias(ctx):
-    if not es_admin(ctx.author):
-        await ctx.send("❌ Solo los administradores pueden usar este comando.")
-        return
-    try:
-        await ctx.message.delete()
-    except Exception:
-        pass
-    await ejecutar_setup_guias(ctx.guild)
-    await ctx.send("✅ Canales de guías creados y rellenados en **`[ 😁 ] BIENVENIDOS- [ 🥵 ]`**.", delete_after=6)
-
-
-@bot.command(name="setuproles")
-async def cmd_setuproles(ctx):
-    if not es_admin(ctx.author):
-        await ctx.send("❌ Solo los administradores pueden usar este comando.")
-        return
-    try:
-        await ctx.message.delete()
-    except Exception:
-        pass
-    ok = await ejecutar_setup_roles(ctx.guild)
-    if ok:
-        await ctx.send("✅ Tarjeta con los **9 botones de juegos** publicada en `#rangos`.", delete_after=6)
-    else:
-        await ctx.send("❌ No encontré el canal de rangos.")
-
-
-@bot.command(name="setupreinicios")
-async def cmd_setupreinicios(ctx):
-    if not es_admin(ctx.author):
-        await ctx.send("❌ Solo los administradores pueden usar este comando.")
-        return
-    try:
-        await ctx.message.delete()
-    except Exception:
-        pass
-    ok = await actualizar_canal_reinicios(bot)
-    if ok:
-        await ctx.send("✅ Tabla de horarios actualizada en `#reinicios-fivem`.", delete_after=6)
-    else:
-        await ctx.send("❌ No pude actualizar `#reinicios-fivem`.")
-
-
-# --- COMANDOS OPERATIVOS FIVEM Y COOLDOWNS ---
 @bot.command(name="estado")
 async def cmd_estado(ctx):
-    if not SERVIDORES_FIVEM:
-        await ctx.send("ℹ️ No hay servidores FiveM configurados.")
-        return
-
-    msg_carga = await ctx.send("🔄 Consultando jugadores en vivo...")
+    msg_esp = await ctx.send("🔄 Consultando estado en vivo de los servidores FiveM...")
     embed = discord.Embed(
         title="📡 ESTADO EN VIVO — SERVIDORES FIVEM",
-        color=0x3498DB,
-        timestamp=datetime.datetime.now(datetime.timezone.utc),
+        color=0x2ECC71,
+        timestamp=datetime.datetime.now(ZONA_ES),
     )
-
     for nombre, info in SERVIDORES_FIVEM.items():
-        data = await asyncio.to_thread(consultar_api_fivem, info.get("cfx_id", ""))
-        if data.get("online"):
-            jug = data.get("jugadores", 0)
-            mx = data.get("max", 0)
-            cola = data.get("cola", "0")
-            linea = f"🟢 **Online** — `{jug}/{mx}` jugadores" if mx else f"🟢 **Online** — `{jug}` jugadores"
-            if str(cola) != "0":
-                linea += f" | Cola: `{cola}`"
+        est = await asyncio.to_thread(consultar_api_fivem, info.get("cfx_id", ""))
+        if est.get("online"):
+            max_j = est.get("max", 0)
+            jug_str = f"**{est['jugadores']}/{max_j}**" if max_j else f"**{est['jugadores']}** jugadores"
+            val = f"🟢 **Online** • {jug_str} • Cola: `{est.get('cola', '0')}`\n🔗 `{info.get('connect', '')}`"
         else:
-            linea = "🔴 **Offline / Sin respuesta**"
-        embed.add_field(name=f"🔹 {nombre}", value=linea, inline=False)
+            val = f"🔴 **Sin respuesta**\n🔗 `{info.get('connect', '')}`"
+        embed.add_field(name=f"🔹 {nombre}", value=val, inline=False)
 
     embed.set_footer(text="CHARLETA⭐ • Consulta en tiempo real")
-    await msg_carga.edit(content=None, embed=embed)
+    await msg_esp.edit(content=None, embed=embed)
 
 
 @bot.command(name="reinicios")
-async def cmd_reinicios(ctx, *, args: str = ""):
-    partes = args.strip().split()
-    sub = partes[0].lower() if partes else ""
-
-    if sub == "set":
-        if not es_admin(ctx.author):
-            await ctx.send("❌ Solo los administradores pueden modificar los horarios.")
+async def cmd_reinicios(ctx, sub: str = None, servidor: str = None, *horas):
+    if sub and sub.lower() == "set":
+        if not es_admin_o_owner(ctx.author):
+            await ctx.send("❌ Solo administradores pueden cambiar horarios.", delete_after=5)
             return
-        if len(partes) < 3:
-            await ctx.send("⚠️ Uso: `!reinicios set <Servidor> <HH:MM> [HH:MM ...]` (o `ninguno` para vaciar)")
+        if not servidor:
+            await ctx.send("Uso: `!reinicios set <Servidor> 04:00 12:00 20:00`")
             return
-
-        # Permitir nombres de servidor de varias palabras buscando coincidencias desde el inicio
-        clave = None
-        idx_horas = 2
-        for i in range(len(partes) - 1, 1, -1):
-            candidato = " ".join(partes[1:i])
-            encontrada = buscar_clave_servidor(candidato)
-            if encontrada:
-                clave = encontrada
-                idx_horas = i
-                break
-        if clave is None:
-            clave = buscar_clave_servidor(partes[1])
-            idx_horas = 2
-
+        clave = buscar_servidor(servidor)
         if not clave:
-            await ctx.send(f"❌ No encontré el servidor `{partes[1]}`. Disponibles: {', '.join(SERVIDORES_FIVEM.keys())}")
+            await ctx.send(f"❌ No encontré el servidor `{servidor}`. Disponibles: {', '.join(SERVIDORES_FIVEM.keys())}")
             return
-
-        tokens_horas = partes[idx_horas:]
-        if len(tokens_horas) == 1 and tokens_horas[0].lower() in ("ninguno", "none", "limpiar", "borrar"):
-            nuevas = []
-        else:
-            nuevas = []
-            for h in tokens_horas:
-                if re.fullmatch(r"\d{1,2}:\d{2}", h.strip()):
-                    hh, mm = h.strip().split(":")
-                    nuevas.append(f"{int(hh):02d}:{mm}")
-            nuevas = sorted(list(set(nuevas)))
-
-        SERVIDORES_FIVEM[clave]["reinicios"] = nuevas
+        validas = []
+        for h in horas:
+            if re.fullmatch(r"\d{1,2}:\d{2}", h.strip()):
+                hh, mm = h.strip().split(":")
+                validas.append(f"{int(hh):02d}:{mm}")
+        SERVIDORES_FIVEM[clave]["reinicios"] = sorted(list(set(validas)))
         guardar_servidores(SERVIDORES_FIVEM)
-        await actualizar_canal_reinicios(bot)
-
-        fmt = " • ".join(f"`{h}`" for h in nuevas) if nuevas else "Sin reinicios"
-        await ctx.send(f"✅ Horarios de **{clave}** actualizados a: {fmt} (y `#reinicios-fivem` sincronizado).")
+        await actualizar_canal_reinicios(bot, ctx.guild)
+        await ctx.send(f"✅ Horarios de **{clave}** actualizados a: `{', '.join(SERVIDORES_FIVEM[clave]['reinicios']) or 'Ninguno'}`")
         return
 
     embed = construir_embed_reinicios()
@@ -1377,49 +1255,179 @@ async def cmd_reinicios(ctx, *, args: str = ""):
 
 
 @bot.command(name="resetcd")
-async def cmd_resetcd(ctx, *, juego: str = ""):
-    if not es_admin(ctx.author):
-        await ctx.send("❌ Solo los administradores pueden resetear cooldowns.")
+async def cmd_resetcd(ctx):
+    if not es_admin_o_owner(ctx.author):
+        await ctx.send("❌ Solo administradores pueden resetear cooldowns.", delete_after=5)
         return
+    COOLDOWN_USUARIO.clear()
+    COOLDOWN_JUEGO.clear()
+    await ctx.send("✅ Todos los cooldowns de `jugar` han sido reseteados.", delete_after=6)
 
-    objetivo = juego.strip().lower()
-    if not objetivo:
-        COOLDOWN_USUARIO.clear()
-        COOLDOWN_JUEGO.clear()
-        await ctx.send("✅ Todos los cooldowns de `jugar` han sido reseteados.")
+
+@bot.command(name="setupstats")
+async def cmd_setupstats(ctx):
+    if not es_admin_o_owner(ctx.author):
+        await ctx.send("❌ Solo administradores pueden usar este comando.", delete_after=5)
         return
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    msg = await ctx.send("⏳ Creando y actualizando estadísticas superiores...")
+    await ejecutar_setupstats(ctx.guild)
+    await msg.edit(content="✅ Categoría `[ 📊 ] ESTADÍSTICAS [ 📊 ]` creada/actualizada arriba del todo.")
+    await asyncio.sleep(5)
+    try:
+        await msg.delete()
+    except Exception:
+        pass
 
-    eliminados = 0
-    for k in list(COOLDOWN_USUARIO.keys()):
-        if objetivo in k[1].lower():
-            del COOLDOWN_USUARIO[k]
-            eliminados += 1
-    for k in list(COOLDOWN_JUEGO.keys()):
-        if objetivo in k.lower():
-            del COOLDOWN_JUEGO[k]
-            eliminados += 1
 
-    await ctx.send(f"✅ Cooldowns reseteados para `{objetivo}`.")
+@bot.command(name="delstats")
+async def cmd_delstats(ctx):
+    if not es_admin_o_owner(ctx.author):
+        await ctx.send("❌ Solo administradores pueden usar este comando.", delete_after=5)
+        return
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    ok = await ejecutar_delstats(ctx.guild)
+    txt = "🗑️ Categoría de estadísticas eliminada." if ok else "ℹ️ No había ninguna categoría de estadísticas creada."
+    await ctx.send(txt, delete_after=5)
 
 
-# --- CARGA OPCIONAL DE MODULO DE TROLEO (susto_charleta.py) ---
+@bot.command(name="setupguias")
+async def cmd_setupguias(ctx):
+    if not es_admin_o_owner(ctx.author):
+        await ctx.send("❌ Solo administradores pueden usar este comando.", delete_after=5)
+        return
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    msg = await ctx.send("⏳ Creando y rellenando los 5 canales de guías...")
+    await ejecutar_setupguias(ctx.guild)
+    await msg.edit(content="✅ Guías creadas y actualizadas en `[ 😁 ] BIENVENIDOS- [ 🥵 ]`.")
+    await asyncio.sleep(5)
+    try:
+        await msg.delete()
+    except Exception:
+        pass
+
+
+@bot.command(name="setuproles")
+async def cmd_setuproles(ctx):
+    if not es_admin_o_owner(ctx.author):
+        await ctx.send("❌ Solo administradores pueden usar este comando.", delete_after=5)
+        return
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    ok = await ejecutar_setuproles(ctx.guild, bot)
+    txt = "✅ Panel de roles de juegos publicado en `#🌈｜RANGOS`." if ok else "❌ No encontré el canal de rangos."
+    await ctx.send(txt, delete_after=5)
+
+
+@bot.command(name="setupreinicios")
+async def cmd_setupreinicios(ctx):
+    if not es_admin_o_owner(ctx.author):
+        await ctx.send("❌ Solo administradores pueden usar este comando.", delete_after=5)
+        return
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    ok = await actualizar_canal_reinicios(bot, ctx.guild)
+    txt = "✅ Tabla de reinicios publicada/actualizada en `#reinicios-fivem`." if ok else "❌ No encontré el canal de reinicios."
+    await ctx.send(txt, delete_after=5)
+
+
+@bot.command(name="setupall")
+async def cmd_setupall(ctx):
+    if not es_admin_o_owner(ctx.author):
+        await ctx.send("❌ Solo administradores pueden usar este comando.", delete_after=5)
+        return
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    aviso = await ctx.send("⚙️ **Ejecutando `!setupall`...** Montando estadísticas, guías, roles y horarios FiveM...")
+    await ejecutar_setupstats(ctx.guild)
+    await ejecutar_setupguias(ctx.guild)
+    await ejecutar_setuproles(ctx.guild, bot)
+    await actualizar_canal_reinicios(bot, ctx.guild)
+    await aviso.edit(
+        content=(
+            "✅ **`!setupall` completado:**\n"
+            "• `📊` Estadísticas superiores creadas\n"
+            "• `📖` 5 canales de guías rellenados\n"
+            "• `🎮` Panel de 9 roles publicado en `#🌈｜RANGOS`\n"
+            "• `⏰` Tabla de horarios actualizada en `#reinicios-fivem`"
+        )
+    )
+    await asyncio.sleep(8)
+    try:
+        await aviso.delete()
+    except Exception:
+        pass
+
+
+@bot.command(name="deleteall", aliases=["delall"])
+async def cmd_deleteall(ctx):
+    if not es_admin_o_owner(ctx.author):
+        await ctx.send("❌ Solo administradores pueden usar este comando.", delete_after=5)
+        return
+    try:
+        await ctx.message.delete()
+    except Exception:
+        pass
+    aviso = await ctx.send("🧹 **Ejecutando `!deleteall`...** Desmontando estadísticas, guías y paneles del bot...")
+    await ejecutar_deleteall(ctx.guild, bot)
+    await aviso.edit(
+        content=(
+            "🗑️ **`!deleteall` completado:**\n"
+            "• Categoría de estadísticas eliminada\n"
+            "• 5 canales de guías eliminados\n"
+            "• Paneles de `#🌈｜RANGOS` y `#reinicios-fivem` limpiados"
+        )
+    )
+    await asyncio.sleep(8)
+    try:
+        await aviso.delete()
+    except Exception:
+        pass
+
+
 try:
     import susto_charleta
     if hasattr(susto_charleta, "registrar_susto"):
         susto_charleta.registrar_susto(bot)
     print("✅ Módulo susto_charleta cargado correctamente.")
 except ImportError:
-    print("ℹ️ Módulo susto_charleta no presente (omitido).")
+    print("ℹ️ Módulo susto_charleta no presente (opcional).")
 except Exception as e:
     print(f"⚠️ Error cargando susto_charleta: {e}")
 
 
-if __name__ == "__main__":
-    TOKEN = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN") or os.getenv("BOT_TOKEN")
-    if not TOKEN:
-        print("❌ ERROR: Falta la variable de entorno DISCORD_TOKEN / TOKEN.")
-        sys.exit(1)
+app = Flask(__name__)
 
-    t_web = threading.Thread(target=iniciar_flask, daemon=True)
-    t_web.start()
-    bot.run(TOKEN)
+
+@app.route("/")
+def home():
+    return "CharletaBot activo y funcionando."
+
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
+
+
+if __name__ == "__main__":
+    Thread(target=run_web, daemon=True).start()
+    token = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN") or os.getenv("BOT_TOKEN")
+    if not token:
+        print("❌ ERROR: Falta la variable de entorno DISCORD_TOKEN o TOKEN.")
+        sys.exit(1)
+    bot.run(token)
