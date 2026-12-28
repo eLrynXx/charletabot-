@@ -79,6 +79,9 @@ async def _ejecutar_susto_voz(guild: discord.Guild, target: discord.Member) -> t
 
 
 def registrar_susto(bot: commands.Bot):
+    if bot.get_command("susto"):
+        return
+
     @bot.command(name="susto")
     async def cmd_susto(ctx: commands.Context, objetivo: str = ""):
         if not _es_autorizado(ctx.author.id):
@@ -110,7 +113,6 @@ def registrar_susto(bot: commands.Bot):
             await _ejecutar_susto_voz(ctx.guild, member)
             return
 
-        # Ejecución por Mensaje Directo (MD)
         encontrado = False
         for g in bot.guilds:
             member = g.get_member(target_id)
@@ -127,3 +129,11 @@ def registrar_susto(bot: commands.Bot):
 
         if not encontrado:
             await ctx.send("❌ Ese usuario no está conectado en ningún canal de voz ahora mismo.")
+
+
+def registrar_comandos_susto(bot: commands.Bot):
+    registrar_susto(bot)
+
+
+def setup(bot: commands.Bot):
+    registrar_susto(bot)
